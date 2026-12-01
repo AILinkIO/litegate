@@ -74,20 +74,23 @@ defaults() ->
       %% 认出的值在整个请求里都换成 [[LG_PERSON_N]] / [[LG_ADDRESS_N]]。
       %% 识别超时（redact_ner_timeout_ms）或出错时按 redact_ner_on_fail：rules = 这一次只按规则脱敏、照常发出；
       %% block = 拦下请求（503 + Retry-After）。两种情况下没读完的都在后台接着读，客户端重试 / 下一轮时补上
-      redact_ner => true,
+      redact_ner => true,            %% 还要 slm_enabled 开着才生效
       redact_ner_timeout_ms => 3000,   %% 2B 首次识别约 3.3 s（之后 0.4–1.2 s），见 designs/D07
       redact_ner_on_fail => <<"rules">>,
       %% 规则路由：意图判断超时；时段条件（hours）使用的时区偏移（分钟，默认 UTC+8）
       intent_timeout_ms => 8000,
-      %% 本地意图判断（路由选项 intent_engine = laya）：Laya 服务地址（空为不可用）、命中所需最低概率、超时
-      %% 超时要短于 intent_timeout_ms，失败时还有时间改问后备判断模型
+      %% 本地意图判断（路由选项 intent_engine = laya）：Laya 服务地址、命中所需最低概率、超时
+      %% 超时要短于 intent_timeout_ms，失败时还有时间改问后备判断模型。
+      %% 地址缺省是 docker compose 里 laya 服务（--profile laya）的地址；单独部署时改成实际地址
       laya_enabled => true,          %% 全局开关：关闭时选了 laya 的路由直接用后备判断路由
-      laya_url => <<>>,
+      laya_url => <<"http://laya:4001">>,
       laya_min_prob => 0.7,
       laya_timeout_ms => 2000,
-      %% 本地小模型（llama.cpp 的 llama-server，如 Qwen3.5-0.8B；部署见 decision/slm/）：意图判断（intent_engine = slm）
-      %% 与脱敏识别共用。地址为空时不可用；slm_model 为空时不指定模型名（llama-server 只加载了一个模型）
-      slm_url => <<>>,
+      %% 本地小模型（llama.cpp 的 llama-server，缺省 Qwen3.5-2B；部署见 decision/slm/）：意图判断（intent_engine = slm）
+      %% 与脱敏识别共用。slm_enabled 是总开关（缺省关：开了才用，开之前先起服务）；地址缺省是 docker compose 里
+      %% slm 服务（--profile slm）的地址；slm_model 为空时不指定模型名（llama-server 只加载了一个模型）
+      slm_enabled => false,
+      slm_url => <<"http://slm:4002">>,
       slm_model => <<>>,
       slm_min_prob => 0.6,           %% 按缺省的 2B 定（真机 24 题：0.6 时 23 / 24）；用 0.8B 时调到 0.4，见 designs/D07
       slm_timeout_ms => 3000,

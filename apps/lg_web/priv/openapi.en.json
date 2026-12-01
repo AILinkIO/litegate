@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "LiteGate API",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "LiteGate LLM gateway: /v1/* are gateway endpoints (gateway API key); /api/* are console management endpoints (console session; no authentication when login is disabled)."
  },
  "tags": [

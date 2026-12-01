@@ -6,7 +6,7 @@
 #   docker run -d --name slm --restart unless-stopped -p 4002:4002 -v ~/apps/slm:/models:ro litegate-slm
 #   （或 docker compose --profile slm up -d，见仓库根的 docker-compose.yml）
 #
-# 然后在 LiteGate 运行参数里设 slm_url（compose 内为 http://slm:4002，单独起的容器如 http://172.17.0.1:4002）
+# 然后在 LiteGate 运行参数里打开 slm_enabled；slm_url 缺省为 compose 内的 http://slm:4002（单独起的容器改成如 http://172.17.0.1:4002）
 
 FROM debian:trixie-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ ninja-build curl ca-certificates \

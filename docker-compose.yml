@@ -12,13 +12,13 @@
 
 services:
   litegate:
-    image: litegate:${LITEGATE_IMAGE_TAG:-1.4.0}
+    image: litegate:${LITEGATE_IMAGE_TAG:-1.4.1}
     container_name: litegate
     build:
       context: .
       args:
         GIT_SHA: ${GIT_SHA:-dev}
-        APP_VERSION: ${LITEGATE_IMAGE_TAG:-1.4.0}
+        APP_VERSION: ${LITEGATE_IMAGE_TAG:-1.4.1}
     user: "${LITEGATE_UID:-1000}:${LITEGATE_GID:-1000}"
     restart: unless-stopped
     # 优雅关停：排空在途请求（shutdown_drain_ms 默认 20s）+ 关闭监听 + bitcask 最终 flush，默认 10s 不够
@@ -42,7 +42,8 @@ services:
   # 本地小模型（可选，llama.cpp 的 llama-server，见 decision/slm/）：意图判断（intent_engine = slm）与脱敏识别共用。
   #   decision/slm/download-model.sh /home/david/apps/slm      # 先下载模型（缺省 2B；加参数 0.8b 下载 0.8B）
   #   docker compose --profile slm up -d                       # 起服务（首次会编译 llama.cpp，约十分钟）
-  # 然后把 slm_url 设为 http://slm:4002（控制台运行参数，或 deploy/litegate.env 里 LITEGATE_SLM_URL）。
+  # 然后打开运行参数 slm_enabled（控制台，或 deploy/litegate.env 里 LITEGATE_SLM_ENABLED=true）；
+  # slm_url 缺省就是 http://slm:4002。
   # 只在 compose 网络里给 litegate 用，不映射到宿主端口。
   slm:
     image: litegate-slm:${LITEGATE_SLM_TAG:-llama.cpp-v1.1.0}
@@ -60,3 +61,21 @@ services:
       SLM_THREADS: ${SLM_THREADS:-4}
       SLM_PARALLEL: ${SLM_PARALLEL:-2}   # 与 litegate 的 slm_concurrency 一致
       SLM_CTX: ${SLM_CTX:-8192}
+
+  # 本地 Laya（可选，ggmlc 的 laya serve，见 decision/laya/）：路由判断方式「本地 Laya」（intent_engine = laya）用。
+  #   模型 laya_multilingual_q8_0.gguf 放到 LAYA_MODEL_DIR（缺省 /home/david/apps/laya）
+  #   docker compose --profile laya up -d                      # 起服务（首次会编译 ggmlc）
+  # laya_url 缺省就是 http://laya:4001；开关是运行参数 laya_enabled。只在 compose 网络里给 litegate 用。
+  laya:
+    image: litegate-laya:${LITEGATE_LAYA_TAG:-latest}
+    container_name: litegate-laya
+    profiles: ["laya"]
+    build:
+      context: decision/laya
+      args:
+        GGML_NATIVE: ${LAYA_GGML_NATIVE:-ON}
+    restart: unless-stopped
+    volumes:
+      - ${LAYA_MODEL_DIR:-/home/david/apps/laya}:/models:ro
+    environment:
+      LAYA_THREADS: ${LAYA_THREADS:-4}

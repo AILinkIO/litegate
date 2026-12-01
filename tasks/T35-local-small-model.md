@@ -25,3 +25,10 @@
 - [x] 控制台：redact_ner_on_fail 下拉框与说明、中英文；文档与 CHANGELOG（注明出错时缺省改为按规则放行）
 - [x] 测试：开关两档 × 超时 / 出错；超时后重试命中缓存放行（预热没有专门的单测：识别进程启动时会跑，真机测试里验证过首次识别 3.3 s ⇒ 1.5 s）
 - [ ] 用请求日志做正式评估集，标定 slm_min_prob
+
+## 1.4.0 之后的修订（D07 §15）
+
+- [x] 小模型总开关 slm_enabled（缺省关）；slm_url 缺省 http://slm:4002；lg_slm:enabled/0 统一判断
+- [x] laya_url 缺省 http://laya:4001；compose 新增 laya 服务（--profile laya）
+- [x] 规则编辑器「判断方式」改成单选框；没开的本地判断方式置灰不可选（已选的保留并提示）
+- [x] 文档 / CHANGELOG 1.4.1 / litegate.env.example；测试（开关关着时不发请求、路由不再问小模型）

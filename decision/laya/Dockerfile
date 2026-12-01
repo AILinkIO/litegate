@@ -2,7 +2,8 @@
 # 模型不打进镜像，挂载到 /models（见仓库 README「本地意图判断」）
 #
 #   docker build -t litegate-laya decision/laya
-#   docker run -d --name laya --restart unless-stopped -p 4001:4001 -v ~/app/laya:/models:ro litegate-laya
+#   docker run -d --name laya --restart unless-stopped -p 4001:4001 -v ~/apps/laya:/models:ro litegate-laya
+#   （或 docker compose --profile laya up -d，见仓库根的 docker-compose.yml；LiteGate 的 laya_url 缺省即 http://laya:4001）
 
 FROM debian:trixie-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ ninja-build curl ca-certificates \

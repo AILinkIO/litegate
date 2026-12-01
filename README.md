@@ -93,7 +93,7 @@ docker compose logs -f
 
 ```sh
 decision/slm/download-model.sh /home/david/apps/slm
-docker compose --profile slm up -d      # 然后把运行参数 slm_url 设为 http://slm:4002
+docker compose --profile slm up -d      # 然后打开运行参数 slm_enabled（地址缺省即 http://slm:4002）
 ```
 
 容器内监听 `0.0.0.0`，因此必须开启控制台登录：`LITEGATE_CONSOLE_AUTH=true`，

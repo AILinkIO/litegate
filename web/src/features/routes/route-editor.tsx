@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { api, qs, seg, type Affinity, type ApiKey, type CatalogModel, type Credential, type Route, type RouteTarget, type Strategy, type IntentEngine, type DecisionStyle } from '@/lib/api'
+import { api, qs, seg, type Affinity, type ApiKey, type CatalogModel, type Credential, type Route, type RouteTarget, type Setting, type Strategy, type IntentEngine, type DecisionStyle } from '@/lib/api'
+import { useGet } from '@/lib/query'
 import { emptyTarget, isWildcard, type Draft } from './route-editor-model'
 import { AFFINITY_HELP, STRATEGY_HELP, STRATEGY_LABEL } from '@/lib/routing'
 import { cn } from '@/lib/utils'
@@ -52,6 +53,18 @@ export function RouteEditor({ route, initial, credentials, routes, keys, onClose
   const [rules, setRules] = useState<RuleDraft[]>((o?.rules ?? []).map(ruleDraft))
   const [classifier, setClassifier] = useState(o?.classifier ?? '')
   const [engine, setEngine] = useState<IntentEngine>(o?.intent_engine ?? 'llm')
+  // 本地判断方式要在运行参数里开着（且有地址）才能选；没取到运行参数时不限制（后端照样按开关兜底）
+  const settings = useGet<Setting[]>('/settings')
+  const unavailable = useMemo(() => {
+    if (!settings.data) return {}
+    const v = (k: string) => settings.data.find((s) => s.key === k)?.value
+    const off: Partial<Record<IntentEngine, string>> = {}
+    if (v('laya_enabled') !== true) off.laya = t('运行参数 laya_enabled 关着')
+    else if (!v('laya_url')) off.laya = t('运行参数 laya_url 为空')
+    if (v('slm_enabled') !== true) off.slm = t('运行参数 slm_enabled 关着')
+    else if (!v('slm_url')) off.slm = t('运行参数 slm_url 为空')
+    return off
+  }, [settings.data])
   const [decisionRoute, setDecisionRoute] = useState(o?.decision_route ?? '')
   const [decisionStyle, setDecisionStyle] = useState<DecisionStyle>(o?.decision_style ?? 'choice')
   const [loopGuard, setLoopGuard] = useState(o?.loop_guard !== false)
@@ -267,7 +280,7 @@ export function RouteEditor({ route, initial, credentials, routes, keys, onClose
               </Section>
               <Section title={t('保护')}>
                 <CheckRow checked={redact} onChange={setRedact} label={t('敏感信息脱敏')}
-                  hint={t('密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）；配了本地小模型（slm_url）时还会识别人名 / 地址')} />
+                  hint={t('密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）；打开本地小模型（slm_enabled）时还会识别人名 / 地址')} />
                 <CheckRow checked={loopGuard} onChange={setLoopGuard} label={t('流式复读检测')} hint={t('模型陷入重复输出时提前结束')} />
               </Section>
             </TabsContent>
@@ -277,7 +290,7 @@ export function RouteEditor({ route, initial, credentials, routes, keys, onClose
                 classifierRoutes={classifierRoutes} classifier={classifier} onClassifier={setClassifier}
                 engine={engine} onEngine={setEngine}
                 decisionRoute={decisionRoute} onDecisionRoute={setDecisionRoute}
-                decisionStyle={decisionStyle} onDecisionStyle={setDecisionStyle} />
+                decisionStyle={decisionStyle} onDecisionStyle={setDecisionStyle} unavailable={unavailable} />
             </TabsContent>
 
             <TabsContent value='access' className='grid gap-6'>

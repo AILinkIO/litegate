@@ -81,8 +81,15 @@ export default {
   '整个会话': 'Whole session',
   '保护': 'Protection',
   '敏感信息脱敏': 'Redact sensitive data',
-  '密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）；配了本地小模型（slm_url）时还会识别人名 / 地址':
-    'Secrets are replaced with placeholders before reaching the upstream and restored in replies (rules: settings redact_rules / redact_pii); with a local small model (slm_url) names / addresses are found too',
+  '密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）；打开本地小模型（slm_enabled）时还会识别人名 / 地址':
+    'Secrets are replaced with placeholders before reaching the upstream and restored in replies (rules: settings redact_rules / redact_pii); with the local small model on (slm_enabled) names / addresses are found too',
+  '（未开启）': '(off)',
+  '当前选的判断方式已关闭（{reason}）：这条路由的意图判断会直接问后备判断模型，没有后备则照常路由':
+    'The selected classifier is off ({reason}): this route asks the fallback judge model directly, or routes normally if there is none',
+  '运行参数 laya_enabled 关着': 'setting laya_enabled is off',
+  '运行参数 laya_url 为空': 'setting laya_url is empty',
+  '运行参数 slm_enabled 关着': 'setting slm_enabled is off',
+  '运行参数 slm_url 为空': 'setting slm_url is empty',
   '流式复读检测': 'Streaming repetition guard',
   '模型陷入重复输出时提前结束': 'Stop early when the model gets stuck repeating itself',
   '可调用的 API Key': 'Allowed API Keys',
@@ -125,8 +132,8 @@ export default {
   '决策模型': 'Decision model',
   '本地 Laya': 'Local Laya',
   '本地小模型': 'Local small model',
-  '本地小模型服务（运行参数 slm_url，llama-server 上的 Qwen3.5 等），CPU 上约 0.3–1 秒、不耗额度；概率低于 slm_min_prob 视为不命中；同一服务也用于脱敏时识别人名 / 地址':
-    'Local small model service (setting slm_url, e.g. Qwen3.5 on llama-server), ~0.3–1 s on CPU, uses no quota; probability below slm_min_prob counts as no match; the same service also finds names / addresses for redaction',
+  '本地小模型服务（llama-server 上的 Qwen3.5，地址 slm_url），CPU 上约 0.5–1 秒、不耗额度；概率低于 slm_min_prob 视为不命中；运行参数 slm_enabled 打开后才用（缺省关）；同一服务也用于脱敏时识别人名 / 地址':
+    'Local small model service (Qwen3.5 on llama-server, URL slm_url), ~0.5–1 s on CPU, uses no quota; probability below slm_min_prob counts as no match; used only when setting slm_enabled is on (off by default); the same service also finds names / addresses for redaction',
   '决策模型（路由）': 'Decision model (route)',
   '请选择决策模型路由': 'Select a decision model route',
   'TypeSafe System One 接口（如百炼 decision-model-preview），约 0.05 秒、只按输入计费；概率低于 decision_min_prob 视为不命中': 'TypeSafe System One API (e.g. Bailian decision-model-preview), ~0.05 s, billed on input only; probability below decision_min_prob counts as no match',

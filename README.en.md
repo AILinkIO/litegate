@@ -93,7 +93,7 @@ Optional local small model (intent classification and redaction of names / addre
 
 ```sh
 decision/slm/download-model.sh /home/david/apps/slm
-docker compose --profile slm up -d      # then set the setting slm_url to http://slm:4002
+docker compose --profile slm up -d      # then turn on the setting slm_enabled (URL defaults to http://slm:4002)
 ```
 
 Inside the container the gateway listens on `0.0.0.0`, so console login must be enabled: `LITEGATE_CONSOLE_AUTH=true`,

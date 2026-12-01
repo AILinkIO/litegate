@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 import { CLIENT_LABEL, type Credential, type DecisionStyle, type IntentEngine } from '@/lib/api'
 import { emptyRule, hoursOk, rangeOk, type RuleDraft } from './rules-model'
 import { t, tk } from '@/i18n'
+import { cn } from '@/lib/utils'
 
 const intOk = (s: string) => s.trim() === '' || (Number.isInteger(Number(s)) && Number(s) >= 0)
 import { Button } from '@/components/ui/button'
@@ -9,11 +10,20 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/form-field'
 import { SimpleSelect, TagInput } from '@/components/form-controls'
 import { Segmented } from '@/components/segmented'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+
+/** 意图判断方式：单选（四选一），选中的那一项下面是它的设置 */
+const ENGINES: { value: IntentEngine; label: string }[] = [
+  { value: 'llm', label: tk('判断模型') },
+  { value: 'systemone', label: tk('决策模型') },
+  { value: 'laya', label: tk('本地 Laya') },
+  { value: 'slm', label: tk('本地小模型') },
+]
 
 const TRI = [{ value: '', label: tk('不限') }, { value: 'true', label: tk('是') }, { value: 'false', label: tk('否') }]
 
 export function RulesEditor({ rules, onChange, routes, classifierRoutes, credentials, classifier, onClassifier, engine, onEngine,
-  decisionRoute, onDecisionRoute, decisionStyle, onDecisionStyle }: {
+  decisionRoute, onDecisionRoute, decisionStyle, onDecisionStyle, unavailable = {} }: {
   rules: RuleDraft[]
   onChange: (rules: RuleDraft[]) => void
   routes: string[]
@@ -27,6 +37,8 @@ export function RulesEditor({ rules, onChange, routes, classifierRoutes, credent
   onDecisionRoute: (v: string) => void
   decisionStyle: DecisionStyle
   onDecisionStyle: (v: DecisionStyle) => void
+  /** 运行参数里没开的本地判断方式 → 原因（置灰、不可选；已选中的保留并提示） */
+  unavailable?: Partial<Record<IntentEngine, string>>
 }) {
   const set = (i: number, patch: Partial<RuleDraft>) => onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   const move = (i: number, d: number) => {
@@ -100,9 +112,25 @@ export function RulesEditor({ rules, onChange, routes, classifierRoutes, credent
       </div>
       {hasIntent && (
         <div className='grid gap-3'>
-          <Field label={t('判断方式')}>
-            <Segmented value={engine} onChange={(v) => onEngine(v as IntentEngine)}
-              options={[{ value: 'llm', label: t('判断模型') }, { value: 'systemone', label: t('决策模型') }, { value: 'laya', label: t('本地 Laya') }, { value: 'slm', label: t('本地小模型') }]} />
+          <Field label={t('判断方式')} hint={unavailable[engine] && (
+            <span className='text-warning'>
+              {t('当前选的判断方式已关闭（{reason}）：这条路由的意图判断会直接问后备判断模型，没有后备则照常路由', { reason: unavailable[engine] ?? '' })}
+            </span>
+          )}>
+            <RadioGroup value={engine} onValueChange={(v) => onEngine(v as IntentEngine)} aria-label={t('判断方式')}
+              className='flex flex-wrap gap-x-6 gap-y-2 pt-1'>
+              {ENGINES.map((o) => {
+                const off = unavailable[o.value]
+                return (
+                  <label key={o.value} title={off}
+                    className={cn('flex items-center gap-2 text-sm', off ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer')}>
+                    <RadioGroupItem value={o.value} disabled={!!off} />
+                    {t(o.label)}
+                    {off && <span className='text-xs'>{t('（未开启）')}</span>}
+                  </label>
+                )
+              })}
+            </RadioGroup>
           </Field>
           {engine === 'systemone' && (
             <div className='grid gap-3 sm:grid-cols-2'>
@@ -123,7 +151,7 @@ export function RulesEditor({ rules, onChange, routes, classifierRoutes, credent
           )}
           {engine === 'slm' && (
             <p className='text-sm text-muted-foreground'>
-              {t('本地小模型服务（运行参数 slm_url，llama-server 上的 Qwen3.5 等），CPU 上约 0.3–1 秒、不耗额度；概率低于 slm_min_prob 视为不命中；同一服务也用于脱敏时识别人名 / 地址')}
+              {t('本地小模型服务（llama-server 上的 Qwen3.5，地址 slm_url），CPU 上约 0.5–1 秒、不耗额度；概率低于 slm_min_prob 视为不命中；运行参数 slm_enabled 打开后才用（缺省关）；同一服务也用于脱敏时识别人名 / 地址')}
             </p>
           )}
           {engine === 'llm' ? (

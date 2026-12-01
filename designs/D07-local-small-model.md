@@ -37,11 +37,12 @@ R3 的查证结果：Laya 的题型只有 `choice` / `score` / `noul`，README �
 | 组合 | 配置 | 意图判断 | 脱敏 |
 |---|---|---|---|
 | 只用规则 | 都不配 | 判断模型 / 决策模型 | 规则 |
-| Laya + 规则 | `laya_url` | 本地 Laya | 规则 |
-| **Laya + 小模型脱敏** | `laya_url` + `slm_url` | 本地 Laya | 规则 + 小模型（人名 / 地址） |
-| **只用小模型** | `slm_url` | 本地小模型 | 规则 + 小模型（人名 / 地址） |
+| Laya + 规则 | 起 laya 服务（`laya_enabled` 缺省开） | 本地 Laya | 规则 |
+| **Laya + 小模型脱敏** | 起两个服务 + `slm_enabled` | 本地 Laya | 规则 + 小模型（人名 / 地址） |
+| **只用小模型** | 起 slm 服务 + `slm_enabled` | 本地小模型 | 规则 + 小模型（人名 / 地址） |
 
-意图判断方式按路由选（路由选项 `intent_engine`）；脱敏按 Key / 路由开（选项 `redact`），配了 `slm_url` 且 `redact_ner` 开着时自动叠加小模型识别。
+意图判断方式按路由选（路由选项 `intent_engine`）；脱敏按 Key / 路由开（选项 `redact`），`slm_enabled` 与 `redact_ner` 都开着时自动叠加小模型识别。
+地址都有缺省值（compose 里的服务名）：`laya_url` = `http://laya:4001`、`slm_url` = `http://slm:4002`；用不用由开关决定（1.4.0 之后的修订，见 §15）。
 
 ## 4. 架构
 
@@ -55,7 +56,7 @@ llama-server（decision/slm/，Qwen3.5-2B 缺省；compose 的 slm profile，只
 - **依赖**：`{beamai_privacy, {git_subdir, "https://github.com/TTalkPro/beamai_extra.git", {tag, "v2.4.1"}, "apps/beamai_privacy"}}`。
   v2.4.0 起 beamai_core 是可选依赖（LiteGate 的 release 里不带它），识别器支持并发与按次时限，导出 `chat_body/2` / `chat_content/1`
   供宿主用自己的 HTTP 客户端；v2.4.1 起 `detect/3` 接选项 map，`on_timeout => error` 时给出明确的超时信号。本地联调可把 `_checkouts/beamai_privacy` 软链到 beamai_extra 工作区（`_checkouts` 已 gitignore）。
-- **进程**：`lg_slm_ner` 在 `lg_provider_sup` 下（注册名 `lg_slm_ner`），没配 `slm_url` 时闲着。
+- **进程**：`lg_slm_ner` 在 `lg_provider_sup` 下（注册名 `lg_slm_ner`），`slm_enabled` 关着时闲着。
 - 意图判断不经过 lg_slm_ner 的队列（单次前向、很快，直接经 lg_http）；llama-server 的槽由两者共享。
 
 ## 5. 意图判断（`intent_engine = slm`）
@@ -93,7 +94,7 @@ llama-server（decision/slm/，Qwen3.5-2B 缺省；compose 的 slm profile，只
 
 | 情形 | 现在（第一轮） | 改后 |
 |---|---|---|
-| 没配 `slm_url` / `redact_ner` 关着 | 不做模型识别，只按规则 | 不变（这不是失败） |
+| `slm_enabled` / `redact_ner` 关着 | 不做模型识别，只按规则 | 不变（这不是失败） |
 | 超时：到 `redact_ner_timeout_ms` 还有消息没读完 | 只按规则（识别器悄悄回空） | 按开关 |
 | 出错：连不上、HTTP 错误、回复不对、识别进程不在 | 拦下，503 | 按开关 |
 
@@ -159,7 +160,7 @@ detect(Server, Texts, #{deadline_ms => Ms,                 %% 缺省 = 启动时
 - `decision/slm/download-model.sh`：缺省下载 2B（参数 `0.8b` 下载 0.8B）；
 - `slm_min_prob` 缺省 **0.6**（0.4 是按 0.8B 定的）；用 0.8B 时文档建议调回 0.4；
 - `redact_ner_timeout_ms` 缺省 **3000**；
-- 启动预热（新增）：`lg_slm_ner` 在启动后、以及 `slm_url` 从空变成有值时，向每个槽发一次识别请求（空文字），
+- 启动预热（新增）：`lg_slm_ner` 在启动后、以及小模型被打开（或换了地址）时，向每个槽发一次识别请求（空文字），
   让系统提示与示例先进 llama-server 的提示缓存，避免第一个真实请求撞上 3 s 的首次处理。预热失败只记日志。
 
 资源：2B 常驻约 1.3 GB 内存 + KV（每槽 4096，Qwen3.5 混合注意力，KV 很小）；线程数缺省 4，不要超过空闲核数。
@@ -168,16 +169,17 @@ detect(Server, Texts, #{deadline_ms => Ms,                 %% 缺省 = 启动时
 
 | 参数 | 缺省 | 说明 |
 |---|---|---|
-| `slm_url` | 空 | llama-server 地址（compose 内 `http://slm:4002`）；空为不可用 |
+| `slm_enabled` | **false** | 小模型总开关（§15） |
+| `slm_url` | `http://slm:4002` | llama-server 地址（compose 里 slm 服务）；单独部署时改 |
 | `slm_model` | 空 | 请求里带的模型名；只加载一个模型时留空 |
 | `slm_min_prob` | **0.6** | 意图判断命中所需的最低概率 |
 | `slm_timeout_ms` | 3000 | 意图判断超时，超时改问后备判断路由 |
 | `slm_concurrency` | 2 | 同时在途的识别请求数，与 `-np`（`SLM_PARALLEL`）一致（需重启） |
-| `redact_ner` | true | 配了 `slm_url` 时脱敏叠加小模型识别 |
+| `redact_ner` | true | `slm_enabled` 开着时脱敏叠加小模型识别 |
 | `redact_ner_timeout_ms` | **3000** | 识别最多等多久（R8） |
 | `redact_ner_on_fail` | **`rules`** | 识别超时 / 出错时：`rules` 只按规则继续，`block` 拦下请求（503 + Retry-After）（R9，新增） |
 
-环境变量照例 `LITEGATE_<参数名大写>`。`slm_url` 只在小模型服务确实在跑时设（`block` 模式下服务不通会拦下全部开了脱敏的请求）。
+环境变量照例 `LITEGATE_<参数名大写>`。`slm_enabled` 只在小模型服务确实在跑时打开（`block` 模式下服务不通会拦下全部开了脱敏的请求）。
 
 ## 9. 控制台
 
@@ -257,3 +259,17 @@ beamai_extra v2.4.1 已发布（7d2185f）：已删掉 `_checkouts` 软链、`re
 - 规则内核换成 beamai_privacy 的 18 条规则（邮箱、护照、IBAN 等）——会改变现有脱敏范围，另议。
 - 时间词过滤上移到 beamai_privacy；称呼类人名（小陈、老周）的识别（换提示词示例或换模型）。
 - 按 Key / 路由覆盖 `redact_ner_on_fail`。
+
+## 15. 1.4.0 之后的修订（仓主 2026-12-01）
+
+1. **小模型用开关**，不再以「`slm_url` 有没有值」决定用不用：新增 `slm_enabled`（缺省关；开了才用，开之前先起服务）；
+   `slm_url` 缺省为 compose 里 slm 服务的地址 `http://slm:4002`。`lg_slm:enabled/0` = 开关开着且地址非空，
+   意图判断、脱敏识别、预热都看它；开关关着时选了「本地小模型」的路由与 Laya 关着时一样：有后备就问后备，没有就本轮照常路由。
+2. **Laya 也给缺省地址**：`laya_url` 缺省 `http://laya:4001`；docker compose 新增 `laya` 服务（`--profile laya`，容器名 `litegate-laya`，
+   模型目录 `LAYA_MODEL_DIR` 缺省 `/home/david/apps/laya`，只在 compose 网络内）。开关仍是原有的 `laya_enabled`（缺省开，保持兼容）。
+3. **规则编辑器的「判断方式」改成单选框**（radio group）：原来的切换按钮四个选项挨在一起，看不出选中的是哪一个。
+4. **没开的本地判断方式不能选**：路由编辑器读运行参数，`laya_enabled` / `slm_enabled` 关着（或对应地址为空）时那一项置灰、不可点、标「（未开启）」，
+   悬停说明原因；已经选了它的旧路由保留选择，「判断方式」下提示会直接改问后备判断（运行时本来就这样兜底）。
+   在临时实例上用 Playwright 验证过：缺省只有小模型置灰；两个都关时两项都灰、点击不改变选择、提示出现。
+
+升级注意：1.4.0 上靠设 `slm_url` 启用小模型的部署，升级后要再打开 `slm_enabled`。

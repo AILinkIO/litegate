@@ -58,13 +58,14 @@ Both local models are optional standalone services, not part of the gateway imag
 | Service | ggmlc `laya serve` (TypeSafe System One API) | llama.cpp `llama-server` (OpenAI-compatible API), Qwen3.5-2B by default, 0.8B optional |
 | Intent classification | Route method "Local Laya" (`intent_engine = laya`) | Route method "Local small model" (`intent_engine = slm`) |
 | Redaction | ⛔ Not supported: it only answers choice and yes/no questions and cannot say where a name / address is | ✅ Finds person names and street addresses in user messages |
-| URL setting | `laya_url` | `slm_url` |
+| Switch / URL | `laya_enabled` (on by default) / `laya_url` (default `http://laya:4001`) | `slm_enabled` (off by default) / `slm_url` (default `http://slm:4002`) |
+| compose | `docker compose --profile laya up -d` | `docker compose --profile slm up -d` |
 
 Combine them as needed:
 
-- **Rule-based redaction only**: configure neither. With redaction on (key or route option `redact`), only secrets and the PII categories in `redact_pii` are masked.
-- **Laya for intents + small model for redaction**: configure both; routes use "Local Laya", and the small model adds names / addresses to redaction.
-- **Small model only**: configure only `slm_url`; routes use "Local small model", and one service does both intent classification and redaction detection.
+- **Rule-based redaction only**: use neither (`laya_enabled` / `slm_enabled` off, or routes do not pick them). With redaction on (key or route option `redact`), only secrets and the PII categories in `redact_pii` are masked.
+- **Laya for intents + small model for redaction**: run both services and turn on `slm_enabled`; routes use "Local Laya", and the small model adds names / addresses to redaction.
+- **Small model only**: run only the small model service and turn on `slm_enabled`; routes use "Local small model", and one service does both intent classification and redaction detection.
 
 Without the small model, model-based redaction is unavailable (Laya cannot do it); rule-based redaction works as before.
 
@@ -72,12 +73,13 @@ Without the small model, model-based redaction is unavailable (Laya cannot do it
 
 | Setting | Default | Description |
 |---|---|---|
-| `slm_url` | empty | llama-server URL, e.g. `http://slm:4002` inside compose; empty means unavailable |
+| `slm_enabled` | `false` | Master switch: the small model is used for intents and redaction only when on; start the service first |
+| `slm_url` | `http://slm:4002` | llama-server URL; the default is the slm service in compose, change it for a standalone deployment |
 | `slm_model` | empty | Model name sent in requests; leave empty when only one model is loaded |
 | `slm_min_prob` | `0.6` | Minimum probability for an intent match (tuned for 2B; use 0.4 with 0.8B, and ideally calibrate on your own data) |
 | `slm_timeout_ms` | `3000` | Intent classification timeout; on timeout the fallback classifier route is asked |
 | `slm_concurrency` | `2` | Concurrent redaction detection requests; match llama-server `-np` (`SLM_PARALLEL` in the container) (restart required) |
-| `redact_ner` | `true` | With `slm_url` set, redaction uses the small model to find names / addresses |
+| `redact_ner` | `true` | With `slm_enabled` on, redaction uses the small model to find names / addresses |
 | `redact_ner_timeout_ms` | `3000` | How long to wait for small model detection (2B: ~3.3 s the first time, then ~0.4–1.2 s) |
 | `redact_ner_on_fail` | `rules` | On detection timeout or error: `rules` continues with rules only, `block` blocks the request |
 
@@ -94,17 +96,17 @@ When detection **times out** (messages still unread at `redact_ner_timeout_ms`) 
 
 Either way, unread messages keep being read in the background and cached: with `rules` they are covered when the client resends the history; with `block`
 they are usually ready when the client retries after `Retry-After` (the OpenAI / Anthropic SDKs retry 503 automatically by default). If the service is down, `block`
-blocks every request with redaction on, so set `slm_url` only when the small model service is actually running; with `rules` a broken service degrades silently, so
+blocks every request with redaction on, so turn on `slm_enabled` only when the small model service is actually running; with `rules` a broken service degrades silently, so
 configure a "redaction detection failing" alert (event `redact_ner_failed`, notifies when failures within 1 minute reach the threshold, 3 by default).
 
-After the detector starts, and when `slm_url` is first set (or changed), it warms up by sending a short text to every slot so the prompt is cached in llama-server.
+When `slm_enabled` is turned on (or the URL changes), the detector warms up by sending a short text to every slot so the prompt is cached in llama-server.
 
 Deployment:
 
 ```sh
 decision/slm/download-model.sh /home/david/apps/slm          # download Qwen3.5-2B and verify it (add 0.8b for the 0.8B model)
 docker compose --profile slm up -d                           # start litegate-slm (llama.cpp is compiled on first build)
-# console setting slm_url = http://slm:4002 (or LITEGATE_SLM_URL in deploy/litegate.env)
+# turn on the setting slm_enabled (or LITEGATE_SLM_ENABLED=true in deploy/litegate.env); slm_url defaults to http://slm:4002
 ```
 
 Without compose, see the `docker run` example at the top of `decision/slm/Dockerfile`. Adjust the model directory, threads and slots with compose's

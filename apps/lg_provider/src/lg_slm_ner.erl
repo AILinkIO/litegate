@@ -40,10 +40,10 @@ time_phrase(V) ->
                 "周[一二三四五六日末]|星期[一二三四五六日天]|礼拜[一二三四五六日天]|今年|明年|去年|本周|下周|上周|"
                 "[0-9一二三四五六七八九十两]+(?:点半?|时|分|号|日|月)|\\s)+$"/utf8>>, [unicode]) =/= nomatch.
 
-%% @doc 这次请求要不要做模型识别：配了小模型服务且运行参数 redact_ner 开着
+%% @doc 这次请求要不要做模型识别：小模型开着（slm_enabled，且配了地址）且运行参数 redact_ner 开着
 -spec active() -> boolean().
 active() ->
-    lg_config:get(redact_ner) =:= true andalso lg_slm:configured() andalso whereis(?MODULE) =/= undefined
+    lg_config:get(redact_ner) =:= true andalso lg_slm:enabled() andalso whereis(?MODULE) =/= undefined
         andalso maybe_warm_up().
 
 %% @doc 立即预热（后台进程里做，不阻塞调用方）
@@ -67,7 +67,7 @@ warm_up() ->
 
 %% 配了地址且这个地址还没预热过 ⇒ 预热；总是回 true（给 active/0 串着用）
 maybe_warm_up() ->
-    case lg_slm:configured() andalso persistent_term:get({?MODULE, warmed}, undefined) =/= lg_config:get(slm_url) of
+    case lg_slm:enabled() andalso persistent_term:get({?MODULE, warmed}, undefined) =/= lg_config:get(slm_url) of
         true -> warm_up();
         false -> ok
     end,

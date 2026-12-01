@@ -46,10 +46,13 @@ too_many_intents_test() ->
 %% 经 lg_http 的调用（meck）
 %%====================================================================
 
-with_mocks(Url, Fun) ->
+with_mocks(Url, Fun) -> with_mocks(Url, true, Fun).
+
+with_mocks(Url, Enabled, Fun) ->
     meck:new(lg_config, [passthrough]),
     meck:new(lg_http, [passthrough]),
     meck:expect(lg_config, get, fun(slm_url) -> Url;
+                                   (slm_enabled) -> Enabled;
                                    (slm_model) -> <<>>;
                                    (slm_min_prob) -> 0.7;
                                    (slm_concurrency) -> 2;
@@ -83,8 +86,17 @@ classify_request_shape_test() ->
 
 classify_not_configured_test() ->
     with_mocks(<<>>, fun() ->
-        ?assertEqual({error, <<"slm_url not set">>}, lg_slm:classify(?IS, <<"x">>, 1000)),
-        ?assertNot(lg_slm:configured())
+        ?assertMatch({error, <<"local small model disabled", _/binary>>}, lg_slm:classify(?IS, <<"x">>, 1000)),
+        ?assertNot(lg_slm:enabled())
+    end).
+
+%% 开关关着：地址有值也不可用，不发任何请求
+classify_disabled_test() ->
+    with_mocks(<<"http://slm:4002">>, false, fun() ->
+        meck:expect(lg_http, request, fun(_, _, _, _, _, _) -> error(must_not_call) end),
+        ?assertNot(lg_slm:enabled()),
+        ?assertNot(lg_slm_ner:active()),
+        ?assertMatch({error, <<"local small model disabled", _/binary>>}, lg_slm:classify(?IS, <<"x">>, 1000))
     end).
 
 classify_http_error_test() ->

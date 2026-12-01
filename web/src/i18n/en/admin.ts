@@ -62,13 +62,15 @@ export default {
   '规则路由「时段」条件使用的时区偏移（分钟），默认 480 即 UTC+8': 'Timezone offset for the rule routing "time window" condition (minutes); default 480 = UTC+8',
   '本地意图判断 Laya 全局开关：关闭后，选了「先用本地 Laya 判断」的路由直接问后备判断模型（没有后备则本轮照常路由）':
     'Global switch for local Laya intent classification: when off, routes set to "try local Laya first" go straight to the fallback model (or route normally if none)',
-  '本地意图判断服务 Laya 的地址（如 http://172.17.0.1:4001），路由选择「本地 Laya」判断方式时使用；空为不可用':
-    'URL of the local Laya intent service (e.g. http://172.17.0.1:4001), used by routes with the "local Laya" method; empty means unavailable',
+  '本地意图判断服务 Laya 的地址，缺省 http://laya:4001（docker compose 的 laya 服务，部署见 decision/laya/）；路由选择「本地 Laya」判断方式时使用':
+    'URL of the local Laya intent service, default http://laya:4001 (the laya service in docker compose, see decision/laya/); used by routes with the "local Laya" method',
   'Laya 判断命中所需的最低概率（0–1），低于此值视为「都不是」': 'Minimum probability (0–1) for a Laya match; below this counts as "none"',
   'Laya 判断超时（毫秒），应短于 intent_timeout_ms，失败时还有时间改问后备判断模型':
     'Laya timeout (ms); keep it shorter than intent_timeout_ms so the fallback model can still be asked',
-  '本地小模型服务 llama-server 的地址（如 http://slm:4002，部署见 decision/slm/）：路由选择「本地小模型」判断方式时使用，开了脱敏的 Key / 路由也用它识别人名 / 地址；空为不可用':
-    'URL of the local small model llama-server (e.g. http://slm:4002, see decision/slm/): used by routes with the "local small model" method, and by keys / routes with redaction on to find names / addresses; empty means unavailable',
+  '本地小模型总开关（缺省关）：打开后路由可选「本地小模型」判断方式，开了脱敏的 Key / 路由还会用它识别人名 / 地址；打开前先起小模型服务':
+    'Master switch for the local small model (off by default): when on, routes can use the "local small model" method and keys / routes with redaction on also use it to find names / addresses; start the small model service first',
+  '本地小模型服务 llama-server 的地址，缺省 http://slm:4002（docker compose 的 slm 服务，部署见 decision/slm/）；单独部署时改成实际地址':
+    'URL of the local small model llama-server, default http://slm:4002 (the slm service in docker compose, see decision/slm/); change it for a standalone deployment',
   '请求里带的模型名；llama-server 只加载一个模型时留空': 'Model name sent in requests; leave empty when llama-server loads a single model',
   '本地小模型判断命中所需的最低概率（0–1），低于此值视为「都不是」；缺省 0.6 按 2B 定，用 0.8B 时建议 0.4':
     'Minimum probability (0–1) for a local small model match; below this counts as "none"; the default 0.6 is tuned for 2B, use 0.4 with 0.8B',
@@ -281,8 +283,8 @@ export default {
   '留空不限；请求值超过上限时自动收紧': 'Empty for no cap; larger requested values are clamped',
   '过期时间': 'Expires at',
   '留空永不过期': 'Empty never expires',
-  '该 Key 的请求中密钥类内容换成占位符再发往上游，回复中还原；配了本地小模型（slm_url）时还会识别人名 / 地址':
-    'Secrets in this key\'s requests are replaced with placeholders before reaching the upstream and restored in replies; with a local small model (slm_url) names / addresses are found too',
+  '该 Key 的请求中密钥类内容换成占位符再发往上游，回复中还原；打开本地小模型（slm_enabled）时还会识别人名 / 地址':
+    'Secrets in this key\'s requests are replaced with placeholders before reaching the upstream and restored in replies; with the local small model on (slm_enabled) names / addresses are found too',
   '限流（对该 Key 的全部请求）': 'Rate limits (all requests with this key)',
 
   // ── 告警 ──

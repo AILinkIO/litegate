@@ -5,6 +5,17 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.4.1 — 2026-12-01
+
+### 变更
+
+- **本地小模型改用开关**：新增运行参数 `slm_enabled`（缺省关），打开后才用于意图判断与脱敏识别；
+  `slm_url` 缺省改为 compose 里 slm 服务的地址 `http://slm:4002`。⚠ 从 1.4.0 升级：原来靠设 `slm_url` 启用的，
+  要再打开 `slm_enabled`（否则小模型不再被调用，选了「本地小模型」的路由改问后备判断，脱敏只按规则）。
+- **Laya 缺省地址**：`laya_url` 缺省改为 `http://laya:4001`，docker compose 新增 `laya` 服务（`--profile laya`）。
+- 控制台规则编辑器的「判断方式」改成单选框（原来的切换按钮容易看不出选中的是哪一个）；运行参数里没开的「本地 Laya」
+  「本地小模型」（`laya_enabled` / `slm_enabled` 关着或地址为空）置灰、不能选，已经选了的路由保留选择并提示会改问后备判断。
+
 ## 1.4.0 — 2026-12-01
 
 ### 新增

@@ -292,8 +292,13 @@ ask(<<"laya">>, Classifier, Intents, Req, Ctx) ->
         false -> #{answer => 0, ms => 0, error => <<"laya disabled">>, classifier => <<"laya">>};
         _ -> ask_laya(Classifier, Intents, Req, Ctx)
     end;
+%% 小模型同 Laya：开关 slm_enabled 关着（或没配地址）时有后备就直接问它，没有则本轮照常路由
 ask(<<"slm">>, Classifier, Intents, Req, Ctx) ->
-    ask_slm(Classifier, Intents, Req, Ctx);
+    case lg_slm:enabled() of
+        false when Classifier =/= undefined -> ask(<<"llm">>, Classifier, Intents, Req, Ctx);
+        false -> #{answer => 0, ms => 0, error => <<"local small model disabled">>, classifier => <<"slm">>};
+        true -> ask_slm(Classifier, Intents, Req, Ctx)
+    end;
 ask(Engine, Classifier, Intents, Req, Ctx) ->
     ask_route(Engine, Classifier, Intents, Req, Ctx).
 

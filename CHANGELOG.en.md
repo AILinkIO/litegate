@@ -5,6 +5,18 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.4.1 — 2026-12-01
+
+### Changed
+
+- **Local small model now has a switch**: new setting `slm_enabled` (off by default); the small model is used for intents and redaction only when it is on.
+  `slm_url` now defaults to the compose slm service, `http://slm:4002`. ⚠ Upgrading from 1.4.0: if you enabled it by setting `slm_url`, also turn on
+  `slm_enabled` (otherwise the small model is no longer called: routes using "local small model" ask the fallback judge, and redaction uses rules only).
+- **Laya default URL**: `laya_url` now defaults to `http://laya:4001`, and docker compose has a new `laya` service (`--profile laya`).
+- The console rule editor's "Classifier" picker is now a radio group (the old segmented toggle made the selected option hard to tell); "Local Laya" /
+  "Local small model" are greyed out and cannot be picked when off in settings (`laya_enabled` / `slm_enabled` off or the URL empty); routes that already
+  use one keep it and show that the fallback judge will be asked instead.
+
 ## 1.4.0 — 2026-12-01
 
 ### Added

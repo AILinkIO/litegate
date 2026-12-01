@@ -54,7 +54,7 @@ Conditions include:
 - Local time of day.
 - Classified intent.
 
-Intent classification can use a decision model route, a local Laya service, a local small model (e.g. Qwen3.5 on llama-server, setting `slm_url`)
+Intent classification can use a decision model route, a local Laya service, a local small model (Qwen3.5 on llama-server, available when the setting `slm_enabled` is on)
 or a fallback classification route. A probability below the configured threshold counts as no match. When Laya or the local small model fails or times out, the fallback route is asked (if configured).
 See [Configuration · Local models](configuration.md#local-models-laya-and-the-small-model) for how the two local models differ and how to deploy them.
 

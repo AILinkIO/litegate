@@ -1,6 +1,7 @@
 %% @doc 本地小模型（llama.cpp 的 llama-server，如 Qwen3.5-0.8B / 2B）：意图判断与脱敏识别共用一个服务。
 %%
-%% 地址 slm_url 为空时不可用（意图判断报错、脱敏只用规则）。部署见 decision/slm/。
+%% 总开关 slm_enabled（缺省关）开着、且 slm_url 不为空时才可用；不可用时意图判断报错（有后备就改问后备）、
+%% 脱敏只用规则。部署见 decision/slm/。
 %%
 %% 意图判断（路由选项 intent_engine = slm）：一道单选题、一次前向。选项用单字母 A、B、C……（每个字母是一个 token），
 %% 最后一个字母是「以上都不是」；max_tokens = 1 + logprobs，读第一个 token 在各字母上的分布、归一化成概率，
@@ -11,18 +12,19 @@
 %% lg_http 发出去。
 -module(lg_slm).
 
--export([configured/0, classify/3, classify/4, ner_chat/2, labels/1, prompt/2, parse/3]).
+-export([enabled/0, classify/3, classify/4, ner_chat/2, labels/1, prompt/2, parse/3]).
 
 -define(MAX_TEXT, 2000).      %% 意图判断最多看用户消息的前 2000 个字符
 -define(MAX_INTENTS, 25).     %% 意图用 A..Y，再多一个字母给「以上都不是」
 
-%% @doc 配了小模型服务吗
--spec configured() -> boolean().
-configured() ->
-    case lg_config:get(slm_url) of
-        Url when is_binary(Url), Url =/= <<>> -> true;
-        _ -> false
-    end.
+%% @doc 小模型可用吗：开关 slm_enabled 开着且配了地址
+-spec enabled() -> boolean().
+enabled() ->
+    lg_config:get(slm_enabled) =:= true andalso
+        case lg_config:get(slm_url) of
+            Url when is_binary(Url), Url =/= <<>> -> true;
+            _ -> false
+        end.
 
 %% @doc 意图判断：{ok, Answer, Reply}，Answer 为 1..N 或 0（都不是 / 概率不足），Reply 为简短说明（日志用），
 %% 格式同 lg_decision："i2 0.91（i1 0.03 / i2 0.91 / other 0.06）"。
@@ -113,8 +115,8 @@ base_body(Messages) ->
     end.
 
 post(Body, Timeout) ->
-    case lg_config:get(slm_url) of
-        Url when is_binary(Url), Url =/= <<>> ->
+    case enabled() andalso lg_config:get(slm_url) of
+        Url when is_binary(Url) ->
             H = [{<<"content-type">>, <<"application/json">>}, {<<"accept">>, <<"application/json">>}],
             case lg_http:request(<<"POST">>, endpoint(Url), H, json:encode(Body), Timeout, #{api => true}) of
                 {ok, _, _, RB} ->
@@ -127,7 +129,7 @@ post(Body, Timeout) ->
                     {error, iolist_to_binary(io_lib:format("~0p", [R]))}
             end;
         _ ->
-            {error, <<"slm_url not set">>}
+            {error, <<"local small model disabled (slm_enabled) or slm_url not set">>}
     end.
 
 endpoint(Url) ->

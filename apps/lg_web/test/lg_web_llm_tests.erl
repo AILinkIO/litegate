@@ -1489,6 +1489,7 @@ slm_intent(#{key := K, c1 := C1, c2 := C2} = Ctx) ->
     lg_affinity:clear(),
     {ok, #lg_credential{base_url = Base}} = lg_credentials:get(C1),
     ok = lg_config:set(slm_url, binary:part(Base, 0, byte_size(Base) - 3)),   %% 去掉 /v1
+    ok = lg_config:set(slm_enabled, true),
     T = fun(C, M) -> #{<<"credential">> => C, <<"upstream_model">> => M} end,
     {ok, _} = lg_routes:create(#{<<"name">> => <<"m-pretty">>, <<"targets">> => [T(C2, <<"pretty-up">>)]}),
     {ok, _} = lg_routes:create(#{<<"name">> => <<"m-read">>, <<"targets">> => [T(C2, <<"read-up">>)]}),
@@ -1510,9 +1511,18 @@ slm_intent(#{key := K, c1 := C1, c2 := C2} = Ctx) ->
                        <<"chat_template_kwargs">> := #{<<"enable_thinking">> := false}}, Judge),
         ?assertMatch(#{rule := 2, routed_to := <<"m-read">>,
                        intent := #{answer := 2, classifier := <<"slm">>, reply := <<"i2 0.95", _/binary>>}},
-                     wait_log(proplists:get_value(<<"x-request-id">>, H)))
+                     wait_log(proplists:get_value(<<"x-request-id">>, H))),
+        %% 开关关掉：不再问小模型（没有后备路由 ⇒ 本轮照常路由到主目标）
+        ok = lg_config:set(slm_enabled, false),
+        lg_affinity:clear(),
+        reset_upstream(),
+        lg_mock_upstream:expect({json, 200, #{}, completion(<<"main">>)}),
+        {200, _, _} = post(Ctx, <<"/v1/chat/completions">>, K,
+                           #{<<"model">> => <<"m-main">>, <<"messages">> => [#{<<"role">> => <<"user">>, <<"content">> => <<"看看 util.go"/utf8>>}]}),
+        ?assertMatch([#{body := #{<<"model">> := <<"main-up">>}}], lg_mock_upstream:requests())
     after
         ok = lg_config:unset(slm_url),
+        ok = lg_config:unset(slm_enabled),
         [ok = lg_routes:delete(R) || R <- [<<"m-main">>, <<"m-pretty">>, <<"m-read">>]]
     end.
 
