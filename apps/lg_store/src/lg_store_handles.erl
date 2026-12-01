@@ -12,7 +12,7 @@
 -export([start_link/0, casks/0, handles/0, handle/1, stats/0, write_error/2, write_ok/0, health/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
--define(CASKS, [logs, idx, msgs, usage, search, cache, responses, alerts, sessions]).
+-define(CASKS, [logs, idx, msgs, usage, search, cache, responses, alerts, sessions, redact]).
 %% 持锁实例的身份文件：主机名，mtime 每 HEARTBEAT_MS 刷新作心跳
 -define(OWNER_FILE, "owner").
 -define(OWNER_STALE_S, 30).

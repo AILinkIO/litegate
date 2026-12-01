@@ -22,6 +22,7 @@ import { Route as AuthenticatedLogsRouteImport } from './routes/_authenticated/l
 import { Route as AuthenticatedMiddlewareRouteImport } from './routes/_authenticated/middleware'
 import { Route as AuthenticatedModelsRouteImport } from './routes/_authenticated/models'
 import { Route as AuthenticatedPlaygroundRouteImport } from './routes/_authenticated/playground'
+import { Route as AuthenticatedRedactRouteImport } from './routes/_authenticated/redact'
 import { Route as AuthenticatedRoutesRouteImport } from './routes/_authenticated/routes'
 import { Route as AuthenticatedSessionsRouteImport } from './routes/_authenticated/sessions'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
@@ -94,6 +95,11 @@ const AuthenticatedPlaygroundRoute = AuthenticatedPlaygroundRouteImport.update({
   path: '/playground',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedRedactRoute = AuthenticatedRedactRouteImport.update({
+  id: '/redact',
+  path: '/redact',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedRoutesRoute = AuthenticatedRoutesRouteImport.update({
   id: '/routes',
   path: '/routes',
@@ -133,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/middleware': typeof AuthenticatedMiddlewareRoute
   '/models': typeof AuthenticatedModelsRoute
   '/playground': typeof AuthenticatedPlaygroundRoute
+  '/redact': typeof AuthenticatedRedactRoute
   '/routes': typeof AuthenticatedRoutesRoute
   '/sessions': typeof AuthenticatedSessionsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -151,6 +158,7 @@ export interface FileRoutesByTo {
   '/middleware': typeof AuthenticatedMiddlewareRoute
   '/models': typeof AuthenticatedModelsRoute
   '/playground': typeof AuthenticatedPlaygroundRoute
+  '/redact': typeof AuthenticatedRedactRoute
   '/routes': typeof AuthenticatedRoutesRoute
   '/sessions': typeof AuthenticatedSessionsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -172,6 +180,7 @@ export interface FileRoutesById {
   '/_authenticated/middleware': typeof AuthenticatedMiddlewareRoute
   '/_authenticated/models': typeof AuthenticatedModelsRoute
   '/_authenticated/playground': typeof AuthenticatedPlaygroundRoute
+  '/_authenticated/redact': typeof AuthenticatedRedactRoute
   '/_authenticated/routes': typeof AuthenticatedRoutesRoute
   '/_authenticated/sessions': typeof AuthenticatedSessionsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
@@ -194,6 +203,7 @@ export interface FileRouteTypes {
     | '/middleware'
     | '/models'
     | '/playground'
+    | '/redact'
     | '/routes'
     | '/sessions'
     | '/settings'
@@ -212,6 +222,7 @@ export interface FileRouteTypes {
     | '/middleware'
     | '/models'
     | '/playground'
+    | '/redact'
     | '/routes'
     | '/sessions'
     | '/settings'
@@ -232,6 +243,7 @@ export interface FileRouteTypes {
     | '/_authenticated/middleware'
     | '/_authenticated/models'
     | '/_authenticated/playground'
+    | '/_authenticated/redact'
     | '/_authenticated/routes'
     | '/_authenticated/sessions'
     | '/_authenticated/settings'
@@ -337,6 +349,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPlaygroundRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/redact': {
+      id: '/_authenticated/redact'
+      path: '/redact'
+      fullPath: '/redact'
+      preLoaderRoute: typeof AuthenticatedRedactRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/routes': {
       id: '/_authenticated/routes'
       path: '/routes'
@@ -387,6 +406,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMiddlewareRoute: typeof AuthenticatedMiddlewareRoute
   AuthenticatedModelsRoute: typeof AuthenticatedModelsRoute
   AuthenticatedPlaygroundRoute: typeof AuthenticatedPlaygroundRoute
+  AuthenticatedRedactRoute: typeof AuthenticatedRedactRoute
   AuthenticatedRoutesRoute: typeof AuthenticatedRoutesRoute
   AuthenticatedSessionsRoute: typeof AuthenticatedSessionsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
@@ -407,6 +427,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMiddlewareRoute: AuthenticatedMiddlewareRoute,
   AuthenticatedModelsRoute: AuthenticatedModelsRoute,
   AuthenticatedPlaygroundRoute: AuthenticatedPlaygroundRoute,
+  AuthenticatedRedactRoute: AuthenticatedRedactRoute,
   AuthenticatedRoutesRoute: AuthenticatedRoutesRoute,
   AuthenticatedSessionsRoute: AuthenticatedSessionsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,

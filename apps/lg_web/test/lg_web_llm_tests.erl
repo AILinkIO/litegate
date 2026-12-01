@@ -1291,18 +1291,18 @@ redaction(#{key := K} = Ctx) ->
     %% 路由开启：非流式
     {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"redact">> => true}}),
     reset_upstream(),
-    lg_mock_upstream:expect({json, 200, #{}, completion(<<"your key [[LG_SECRET_1]] is set">>)}),
+    lg_mock_upstream:expect({json, 200, #{}, completion(<<"your key [[LG_API_KEY_1]] is set">>)}),
     {200, H, B} = post(Ctx, <<"/v1/chat/completions">>, K, Ask),
-    ?assertEqual(<<"my key is [[LG_SECRET_1]]">>, Upstream()),
+    ?assertEqual(<<"my key is [[LG_API_KEY_1]]">>, Upstream()),
     #{<<"choices">> := [#{<<"message">> := #{<<"content">> := Reply}}]} = json:decode(B),
     ?assertEqual(<<"your key ", Secret/binary, " is set">>, Reply),
     Id = proplists:get_value(<<"x-request-id">>, H),
     ?assertMatch(#{redacted := 1}, wait_log(Id)),
-    ?assertMatch({ok, #{request := #{<<"messages">> := [#{<<"content">> := <<"my key is [[LG_SECRET_1]]">>}]},
-                        response := <<"your key [[LG_SECRET_1]] is set">>}}, lg_store:messages(Id)),
+    ?assertMatch({ok, #{request := #{<<"messages">> := [#{<<"content">> := <<"my key is [[LG_API_KEY_1]]">>}]},
+                        response := <<"your key [[LG_API_KEY_1]] is set">>}}, lg_store:messages(Id)),
     %% 流式：占位符被切在两个分片之间
     reset_upstream(),
-    lg_mock_upstream:expect({sse, sse_chunks([<<"use [[LG_SEC">>, <<"RET_1]]">>, <<" now">>])}),
+    lg_mock_upstream:expect({sse, sse_chunks([<<"use [[LG_API_K">>, <<"EY_1]]">>, <<" now">>])}),
     {200, _, Sse} = post(Ctx, <<"/v1/chat/completions">>, K, Ask#{<<"stream">> => true}),
     {Evs, _} = lg_sse:parse(Sse),
     Text = iolist_to_binary([C || #{data := D} <- Evs, D =/= <<"[DONE]">>,
@@ -1315,15 +1315,60 @@ redaction(#{key := K} = Ctx) ->
     reset_upstream(),
     lg_mock_upstream:expect({json, 200, #{}, #{<<"id">> => <<"m">>, <<"type">> => <<"message">>, <<"role">> => <<"assistant">>,
                                                <<"model">> => <<"claude-up">>, <<"stop_reason">> => <<"end_turn">>,
-                                               <<"content">> => [#{<<"type">> => <<"text">>, <<"text">> => <<"got [[LG_SECRET_1]]">>}],
+                                               <<"content">> => [#{<<"type">> => <<"text">>, <<"text">> => <<"got [[LG_API_KEY_1]]">>}],
                                                <<"usage">> => #{<<"input_tokens">> => 3, <<"output_tokens">> => 2}}}),
     Msg = #{<<"model">> => <<"claude">>, <<"max_tokens">> => 100,
             <<"messages">> => [#{<<"role">> => <<"user">>, <<"content">> => <<"key ", Secret/binary>>}]},
     {200, _, B2} = post(Ctx, <<"/v1/messages">>, [{<<"x-api-key">>, Kr}], Kr, Msg),
-    ?assertEqual(<<"key [[LG_SECRET_1]]">>, Upstream()),
+    ?assertEqual(<<"key [[LG_API_KEY_1]]">>, Upstream()),
     #{<<"content">> := [#{<<"text">> := Reply2}]} = json:decode(B2),
     ?assertEqual(<<"got ", Secret/binary>>, Reply2),
-    ok = lg_api_keys:delete(KrId).
+    ok = lg_api_keys:delete(KrId),
+    %% 脱敏设置：scope = all ⇒ 没开 redact 的请求也遮；邮箱只提醒（原样发出）；API Key 拦截 ⇒ 400、不发上游
+    Cfg = fun(M) -> {200, _, _} = req(Ctx, <<"PUT">>, <<"/api/redact/config">>, [], json:encode(M)) end,
+    try
+        Cfg(#{<<"scope">> => <<"all">>, <<"types">> => #{<<"EMAIL">> => #{<<"action">> => <<"warn">>}}}),
+        reset_upstream(),
+        lg_mock_upstream:expect({json, 200, #{}, completion(<<"ok">>)}),
+        Ask2 = Ask#{<<"messages">> => [#{<<"role">> => <<"user">>, <<"content">> => <<"mail a@corp.cn key ", Secret/binary>>}]},
+        {200, H4, _} = post(Ctx, <<"/v1/chat/completions">>, K, Ask2),
+        ?assertEqual(<<"mail a@corp.cn key [[LG_API_KEY_1]]">>, Upstream()),
+        %% 记录（P2）：日志里按类型计数、不含原值；总览 / 按请求 / 按值接口
+        Id4 = proplists:get_value(<<"x-request-id">>, H4),
+        ?assertMatch(#{redacted := 1, redaction := #{types := #{<<"API_KEY">> := 1}, warned := #{<<"EMAIL">> := 1},
+                                                     sources := #{rule := 1}, groups := #{secret := 1, pii := 1}, ner := off}},
+                     wait_log(Id4)),
+        Get = fun(P) -> {200, _, RB} = req(Ctx, <<"GET">>, P, [], <<>>), json:decode(RB) end,
+        ?assertMatch(#{<<"by_type">> := #{<<"API_KEY">> := _}, <<"by_warned">> := #{<<"EMAIL">> := _}}, Get(<<"/api/redact/summary">>)),
+        #{<<"items">> := [#{<<"id">> := Id4, <<"redaction">> := #{<<"types">> := #{<<"API_KEY">> := 1}}} | _]} =
+            Get(<<"/api/redact/requests?group=secret">>),
+        ?assertMatch(#{<<"items">> := []}, Get(<<"/api/redact/requests?group=network">>)),
+        {400, _, _} = req(Ctx, <<"GET">>, <<"/api/redact/requests?group=nope">>, [], <<>>),
+        {200, _, VB} = req(Ctx, <<"GET">>, <<"/api/redact/values?kind=API_KEY">>, [], <<>>),
+        ?assertMatch(#{<<"items">> := [#{<<"head">> := <<"sk-l">>, <<"len">> := 29} | _]}, json:decode(VB)),
+        ?assertEqual(nomatch, binary:match(VB, Secret)),
+        %% record 关掉：不再写按值记录
+        Cfg(#{<<"scope">> => <<"all">>, <<"record">> => false}),
+        lg_mock_upstream:expect({json, 200, #{}, completion(<<"ok">>)}),
+        Ask3 = Ask#{<<"messages">> => [#{<<"role">> => <<"user">>, <<"content">> => <<"mail norecord@corp.cn">>}]},
+        {200, _, _} = post(Ctx, <<"/v1/chat/completions">>, K, Ask3),
+        ok = lg_store:flush(),
+        ?assertMatch(#{<<"items">> := []}, Get(<<"/api/redact/values?q=n&kind=EMAIL">>)),
+        Cfg(#{<<"scope">> => <<"all">>, <<"types">> => #{<<"API_KEY">> => #{<<"action">> => <<"block">>}}}),
+        reset_upstream(),
+        {400, _, B3} = post(Ctx, <<"/v1/chat/completions">>, K, Ask2),
+        ?assertMatch({_, _}, binary:match(B3, <<"blocked by the redaction policy (types: API_KEY)">>)),
+        ?assertEqual([], lg_mock_upstream:requests()),
+        %% scope = off ⇒ 路由开着也不遮
+        Cfg(#{<<"scope">> => <<"off">>}),
+        {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"redact">> => true}}),
+        lg_mock_upstream:expect({json, 200, #{}, completion(<<"ok">>)}),
+        {200, _, _} = post(Ctx, <<"/v1/chat/completions">>, K, Ask),
+        ?assertEqual(<<"my key is ", Secret/binary>>, Upstream())
+    after
+        ok = lg_config:unset(redact_config),
+        {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"redact">> => null}})
+    end.
 
 %% 小模型识别（lg_slm_ner 打桩）：认出的人名在发往上游前遮成 [[LG_PERSON_N]]、回复中还原；识别出错 ⇒ 503 且不发上游
 redaction_ner(#{key := K} = Ctx) ->
@@ -1333,8 +1378,8 @@ redaction_ner(#{key := K} = Ctx) ->
     {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"redact">> => true}}),
     meck:new(lg_slm_ner, [passthrough]),
     try
-        meck:expect(lg_slm_ner, active, fun() -> true end),
-        meck:expect(lg_slm_ner, entities, fun([T]) -> {match, _} = re:run(T, Name), {ok, [{<<"PERSON">>, Name}]} end),
+        meck:expect(lg_slm_ner, active, fun(_) -> true end),
+        meck:expect(lg_slm_ner, entities, fun([T], _) -> {match, _} = re:run(T, Name), {ok, [{<<"PERSON">>, Name}]} end),
         reset_upstream(),
         lg_mock_upstream:expect({json, 200, #{}, completion(<<"已联系[[LG_PERSON_1]]"/utf8>>)}),
         {200, _, B} = post(Ctx, <<"/v1/chat/completions">>, K, Ask),
@@ -1344,7 +1389,7 @@ redaction_ner(#{key := K} = Ctx) ->
         %% 识别失败 × 开关：缺省 rules ⇒ 照常发出、只按规则（名字没遮）；block ⇒ 503 + Retry-After、不发上游
         Fails = [{error, {error, <<"econnrefused">>}}, {timeout, {error, {timeout, 1}}}],
         [begin
-             meck:expect(lg_slm_ner, entities, fun(_) -> Res end),
+             meck:expect(lg_slm_ner, entities, fun(_, _) -> Res end),
              ok = lg_config:unset(redact_ner_on_fail),
              reset_upstream(),
              lg_mock_upstream:expect({json, 200, #{}, completion(<<"ok">>)}),

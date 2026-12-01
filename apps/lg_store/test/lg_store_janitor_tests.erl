@@ -87,6 +87,6 @@ status() ->
     ok = lg_store:record(log(lg_store:new_id(), <<"k">>), undefined),
     ok = lg_store:flush(),
     S = lg_store:status(),
-    ?assertEqual([logs, msgs, idx, usage, search, cache, responses, alerts, sessions], [maps:get(cask, C) || C <- S]),
+    ?assertEqual([logs, msgs, idx, usage, search, cache, responses, alerts, sessions, redact], [maps:get(cask, C) || C <- S]),
     [#{keys := 1, bytes := B} | _] = S,
     ?assert(B > 0).

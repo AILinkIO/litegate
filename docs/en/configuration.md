@@ -63,7 +63,7 @@ Both local models are optional standalone services, not part of the gateway imag
 
 Combine them as needed:
 
-- **Rule-based redaction only**: use neither (`laya_enabled` / `slm_enabled` off, or routes do not pick them). With redaction on (key or route option `redact`), only secrets and the PII categories in `redact_pii` are masked.
+- **Rule-based redaction only**: use neither (`laya_enabled` / `slm_enabled` off, or routes do not pick them). With redaction on (key or route option `redact`), only the types enabled on the Redaction page are masked by rules.
 - **Laya for intents + small model for redaction**: run both services and turn on `slm_enabled`; routes use "Local Laya", and the small model adds names / addresses to redaction.
 - **Small model only**: run only the small model service and turn on `slm_enabled`; routes use "Local small model", and one service does both intent classification and redaction detection.
 
@@ -79,17 +79,16 @@ Without the small model, model-based redaction is unavailable (Laya cannot do it
 | `slm_min_prob` | `0.6` | Minimum probability for an intent match (tuned for 2B; use 0.4 with 0.8B, and ideally calibrate on your own data) |
 | `slm_timeout_ms` | `3000` | Intent classification timeout; on timeout the fallback classifier route is asked |
 | `slm_concurrency` | `2` | Concurrent redaction detection requests; match llama-server `-np` (`SLM_PARALLEL` in the container) (restart required) |
-| `redact_ner` | `true` | With `slm_enabled` on, redaction uses the small model to find names / addresses |
-| `redact_ner_timeout_ms` | `3000` | How long to wait for small model detection (2B: ~3.3 s the first time, then ~0.4–1.2 s) |
-| `redact_ner_on_fail` | `rules` | On detection timeout or error: `rules` continues with rules only, `block` blocks the request |
+
+The detection switch, time limit and timeout / error handling are set on the console Redaction page (see Redaction below); the old settings `redact_ner`, `redact_ner_timeout_ms` and `redact_ner_on_fail` are deprecated.
 
 Intent classification is one multiple-choice question in a single forward pass: options are single letters and the probability distribution of the first token (`logprobs`) is read; the model generates no text.
 
 Redaction detection reads **only text written by the user** (role = user messages; system prompts, tool results and assistant turns are not sent). Found values are replaced everywhere in the request
-with `[[LG_PERSON_N]]` / `[[LG_ADDRESS_N]]` (rule hits stay `[[LG_SECRET_N]]`) and restored before the reply reaches the client.
+with `[[LG_PERSON_N]]` / `[[LG_ADDRESS_N]]` (rule hits are named by type, e.g. `[[LG_EMAIL_N]]`) and restored before the reply reaches the client.
 Results are cached by text hash, so history resent by the client every turn is read only once.
 
-When detection **times out** (messages still unread at `redact_ner_timeout_ms`) or **errors** (service unreachable, HTTP error), the switch `redact_ner_on_fail` decides:
+When detection **times out** (messages still unread at the time limit set on the Redaction page) or **errors** (service unreachable, HTTP error), the "On timeout or error" setting decides:
 
 - `rules` (default): redact by rules only this time and send the request as usual; a warning is logged and `litegate_redact_ner_total{action="rules"}` is counted.
 - `block`: block the request with 503 and `Retry-After` (seconds = detection timeout rounded up); nothing is sent upstream or billed.
@@ -112,6 +111,42 @@ docker compose --profile slm up -d                           # start litegate-sl
 Without compose, see the `docker run` example at the top of `decision/slm/Dockerfile`. Adjust the model directory, threads and slots with compose's
 `SLM_MODEL_DIR`, `SLM_MODEL_FILE`, `SLM_THREADS` and `SLM_PARALLEL`. For 0.8B set `SLM_MODEL_FILE=Qwen3.5-0.8B-Q4_K_M.gguf`
 and lower `slm_min_prob` to 0.4 (0.8B rarely picks "none of the above" and has low detection recall; see `designs/D07-local-small-model.md`).
+
+## Redaction
+
+The console page "Data › Redaction" (admins) manages redaction in one place. Settings live in the `redact_config` setting (JSON, included in
+config export / import / backups); API: `GET / PUT /api/redact/config`, `GET /api/redact/types`, `POST /api/redact/preview`. Design: `designs/D08-redaction-center.md`.
+
+- **Scope**: off / per API key or route (default; key / route option `redact`) / all chat requests.
+- **Types**: detection is beamai_privacy (22 built-in types in three groups: secrets, personal information, network & devices). Each group has a master switch;
+  each type has its own switch and action: **mask**, **warn** (sent as-is, counted only) or **block** (the request gets a 400 naming the types).
+  LiteGate's own `lgk-` keys and GitHub `gho_`-style tokens are recognized too. Masked values can use `format = shape` for the secret group,
+  `BANK_CARD`, `ID_NUMBER`, `IBAN` and custom types. The upstream sees a fake with the same prefix, length and character classes; it is restored from the mapping
+  in replies. The shape key is derived per API key, so replacements are stable across requests and isolated between keys. Conflicts (for example the fake already
+  appears in the original request) fall back to a placeholder. `EMAIL`, `PHONE` and similar types cannot use it, so a fake cannot become someone else's real address.
+- **Word list**: fixed words, assignable to any type (default "Custom words", `WORD`), optionally case-insensitive / whole-word. **Never redact**: values sent as-is even when
+  detected (`*` wildcard; values shaped like API keys are still masked).
+- **Custom types**: your own code (e.g. `EMPLOYEE_ID`) and name, detected by regexes (optional group, Luhn / length checks), cue words ("Employee ID: A10293" masks only
+  the value) or word lists; any match counts. Every sample must be matched when saving. Up to 64.
+- **Local small model**: when on (also needs `slm_enabled`) it finds names / addresses in user messages; its time limit and what to do on timeout or error
+  (continue with rules / block with 503) are set here.
+- **Overview / By value**: "Overview" shows, for today / 7 / 30 days, the number of masked values, requests, distinct values and warnings, a per-day chart,
+  per-type counts, a Sankey chart for sources (API keys) to destinations (upstream credentials / models) (`flows`; top 8 on each side with the rest merged as
+  "Other"; narrow screens keep the two-column rankings; clicking a link or node filters the requests below), and a per-request list (filter by group, local model,
+  key or upstream; click to open the request). Counts come from the hourly usage rollups, not from scanning logs. "By value" lists each masked value: type, leading characters,
+  length, number of requests, first / last seen and the last key / upstream. **Original values are never stored**, only an HMAC digest (key derived from the
+  master key, used only to recognize the same value). Kept for `log_retention_days`, up to 100,000 rows; nothing is written while "Redaction records" is off.
+  API: `GET /api/redact/summary`, `/api/redact/requests`, `/api/redact/values`. Requests rejected by a "block" type are not logged; they are counted in
+  `litegate_redact_blocked_total{type}`.
+- **Try it**: runs detection on some text with the current (including unsaved) settings and shows hits, what goes upstream and the restored text; nothing is stored or counted.
+
+Placeholders carry the type: `[[LG_<TYPE>_<N>]]`, e.g. `[[LG_EMAIL_1]]`, `[[LG_API_KEY_2]]`, `[[LG_EMPLOYEE_ID_3]]`; the same value gets the same placeholder within
+a request and is restored before the reply reaches the client. With format-preserving mode the mapping is fake → original; whole replies, JSON tool arguments
+(including escaped newlines) and streaming tail holds are supported.
+
+The old settings `redact_pii`, `redact_rules`, `redact_ner`, `redact_ner_timeout_ms` and `redact_ner_on_fail` are deprecated: while `redact_config` is empty an
+equivalent config is derived from them (the categories in `redact_pii` on, each `redact_rules` entry becomes a regex custom type `CUSTOM_N`); after saving once on the
+Redaction page they no longer apply.
 
 ## Security
 

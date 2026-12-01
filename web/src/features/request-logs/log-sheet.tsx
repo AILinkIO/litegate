@@ -11,7 +11,9 @@ import { ErrorAlert } from '@/components/query-state'
 import { VendorLogo } from '@/components/vendor-logo'
 import { Bubble, ContextUsage, DecisionDetail, Row, Section, StatusBadge } from './parts'
 import { affinityLabel, contentText, ENDPOINT } from './parts-model'
-import { t } from '@/i18n'
+import { t, tk } from '@/i18n'
+
+const NER_STATUS = { off: tk('未参与'), ok: tk('已参与'), timeout: tk('超时，只按规则'), error: tk('出错，只按规则') } as const
 
 /** 日志详情抽屉：基本信息、路由决策、上下文占用、对话 */
 export function LogSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
@@ -83,7 +85,18 @@ function Detail({ log, names }: { log: LogEntry; names: ReturnType<typeof useNam
           {!!log.queued_ms && t('（排队 {ms}）', { ms: fmtMs(log.queued_ms) })}
           {log.attempts > 1 && t('，尝试 {n} 次', { n: log.attempts })}
         </Row>
-        {!!log.redacted && <Row label={t('脱敏')}>{t('{n} 处敏感信息以占位符发往上游，下方对话为脱敏后的内容', { n: log.redacted })}</Row>}
+        {(!!log.redacted || log.redaction) && (
+          <Row label={t('脱敏')}>
+            {!!log.redacted && t('{n} 处敏感信息以占位符发往上游，下方对话为脱敏后的内容', { n: log.redacted })}
+            {log.redaction && (
+              <span className='mt-1 flex flex-wrap items-center gap-1'>
+                {Object.entries(log.redaction.types).map(([k, n]) => <Badge key={k} variant='info'>{k} ×{n}</Badge>)}
+                {Object.entries(log.redaction.warned).map(([k, n]) => <Badge key={`w:${k}`} variant='warning'>{t('只提醒')} {k} ×{n}</Badge>)}
+                {log.redaction.ner !== 'off' && <span className='text-xs text-muted-foreground'>{t('本地小模型：{s}', { s: t(NER_STATUS[log.redaction.ner]) })}</span>}
+              </span>
+            )}
+          </Row>
+        )}
         {log.session && (
           <Row label={t('会话')}>
             <Link to='/sessions' search={{ id: log.session }} className='font-mono text-[13px] text-primary hover:underline'>{log.session}</Link>

@@ -1,7 +1,7 @@
 {"1.2.0",
 [{<<"beamai_privacy">>,
   {git_subdir,"https://github.com/TTalkPro/beamai_extra.git",
-              {ref,"7d2185f597bdf8c7ea3d925581c6f1bd0d078cd9"},
+              {ref,"a4abebb456373782e9d01ac05518f9e47d6e6b74"},
               "apps/beamai_privacy"},
   0},
  {<<"bitcask">>,

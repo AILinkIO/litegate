@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { Eraser, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { t, tk } from '@/i18n'
@@ -18,11 +19,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PageHeader } from '@/components/page'
 import { ErrorAlert } from '@/components/query-state'
 import { AutoBackupCard, ConfigBackup } from './backup'
-import { CHOICES, DESCRIPTIONS, GROUPS } from './descriptions'
+import { CHOICES, DESCRIPTIONS, GROUPS, HIDDEN } from './descriptions'
 
 const CASK: Record<string, string> = {
   logs: tk('请求日志'), msgs: tk('对话内容'), idx: tk('日志索引'), usage: tk('用量汇总'), search: tk('对话全文索引'),
-  cache: tk('响应缓存'), responses: tk('Responses 会话'), alerts: tk('告警通知记录'), sessions: tk('会话汇总'),
+  cache: tk('响应缓存'), responses: tk('Responses 会话'), alerts: tk('告警通知记录'), sessions: tk('会话汇总'), redact: tk('脱敏按值记录'),
 }
 
 const SOURCE: Record<Setting['source'], string> = { runtime: tk('控制台'), env: tk('环境变量@@source'), app: 'sys.config', default: tk('默认值') }
@@ -44,7 +45,7 @@ export function Settings() {
 
   const byKey = new Map((q.data ?? []).map((s) => [s.key, s]))
   const grouped = new Set(GROUPS.flatMap((g) => g.keys))
-  const groups = [...GROUPS, { title: tk('其他'), keys: (q.data ?? []).map((s) => s.key).filter((k) => !grouped.has(k)) }]
+  const groups = [...GROUPS, { title: tk('其他'), keys: (q.data ?? []).map((s) => s.key).filter((k) => !grouped.has(k) && !HIDDEN.has(k)) }]
 
   return (
     <>
@@ -59,6 +60,9 @@ export function Settings() {
         <TabsContent value='params' className='grid gap-6'>
           {q.error && <ErrorAlert message={q.error.message} />}
           {!q.data && !q.error && <Skeleton className='h-96 rounded-xl' />}
+          <p className='text-sm text-muted-foreground'>
+            {t('敏感信息脱敏的设置已移到「脱敏」页。')} <Link to='/redact' className='text-primary underline-offset-4 hover:underline'>{t('去设置')}</Link>
+          </p>
           {q.data && groups.map((g) => {
             const items = g.keys.map((k) => byKey.get(k)).filter((s): s is Setting => !!s)
             if (!items.length) return null

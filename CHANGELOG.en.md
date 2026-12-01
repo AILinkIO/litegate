@@ -5,6 +5,29 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.5.0 — 2026-12-01
+
+### Added
+
+- **Redaction center**: the console page "Data › Redaction" manages redaction in one place (stored in the `redact_config` setting, included in config export / import):
+  - scope: off / per API key or route / all chat requests;
+  - detection now uses beamai_privacy 2.5.0: 22 built-in types in three groups, with group switches and per-type switches and actions (mask / warn / block = 400);
+  - word list and never-redact list; custom types (regex + checks / cue words / word list; samples must match);
+  - format-preserving fakes: secrets, cards / ID numbers / IBAN and custom types can use `shape`, derived stably per API key; restored in whole replies, JSON arguments and streams;
+  - "Try it" previews hits, masked and restored text with unsaved settings;
+  - API `GET / PUT /api/redact/config`, `GET /api/redact/types`, `POST /api/redact/preview`;
+  - "Overview": masked count, requests, distinct values and warnings over a period, by day / type, key → upstream credential / model Sankey links with narrow-screen rankings, per-request list (`GET /api/redact/summary`, `/api/redact/requests`);
+  - "By value": type, leading characters, length, count and last key / upstream of each masked value, stored as an HMAC digest without the original (new store `redact`, `GET /api/redact/values`);
+  - request logs gain a `redaction` field (per-type / per-source counts, warned types, small-model status), shown in the detail view; new metric `litegate_redact_blocked_total{type}`.
+    The field also includes `shaped` (format-preserving count by type) and `fallback` (conflicts that fell back to placeholders).
+
+### Changed
+
+- **Placeholders are named by type**: `[[LG_SECRET_N]]` becomes `[[LG_API_KEY_N]]`, `[[LG_EMAIL_N]]`, `[[LG_EMPLOYEE_ID_N]]` and so on (numbers are still shared across types).
+- The settings `redact_pii`, `redact_rules` and `redact_ner*` are deprecated and removed from the settings page: while `redact_config` is empty an equivalent config
+  is derived from them; after saving once on the Redaction page they no longer apply.
+- beamai_privacy upgraded to v2.5.0.
+
 ## 1.4.1 — 2026-12-01
 
 ### Changed

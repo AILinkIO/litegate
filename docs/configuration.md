@@ -63,7 +63,7 @@ keep-alive 空闲由 cowboy 的 `request_timeout`（5s）管理，HTTP/2 的空�
 
 可以按需组合：
 
-- **只用规则脱敏**：两个都不用（`laya_enabled`、`slm_enabled` 关着，或路由不选它们）。开了脱敏（Key 或路由选项 `redact`）时只按规则遮密钥类内容与 `redact_pii` 选的个人信息。
+- **只用规则脱敏**：两个都不用（`laya_enabled`、`slm_enabled` 关着，或路由不选它们）。开了脱敏（Key 或路由选项 `redact`）时只按规则遮「脱敏」页里开着的类型。
 - **Laya 判断意图 + 小模型脱敏**：两个服务都起，打开 `slm_enabled`；路由选「本地 Laya」，脱敏由小模型补上人名 / 地址。
 - **只用小模型**：只起小模型服务、打开 `slm_enabled`；路由选「本地小模型」，同一个服务既判断意图又做脱敏识别。
 
@@ -79,17 +79,16 @@ keep-alive 空闲由 cowboy 的 `request_timeout`（5s）管理，HTTP/2 的空�
 | `slm_min_prob` | `0.6` | 意图判断命中所需的最低概率（按 2B 定；用 0.8B 时调到 0.4，最好按自己的数据再标定） |
 | `slm_timeout_ms` | `3000` | 意图判断超时，超时改问后备判断路由 |
 | `slm_concurrency` | `2` | 同时在途的脱敏识别请求数，与 llama-server 的 `-np`（容器的 `SLM_PARALLEL`）一致（需重启） |
-| `redact_ner` | `true` | `slm_enabled` 开着时脱敏用小模型识别人名 / 地址 |
-| `redact_ner_timeout_ms` | `3000` | 小模型识别最多等多久（2B 首次约 3.3 s，之后约 0.4–1.2 s） |
-| `redact_ner_on_fail` | `rules` | 识别超时或出错时：`rules` 只按规则继续，`block` 拦下请求 |
+
+识别开关、时限与超时或出错时的处理在控制台「脱敏」页设置（见下文「脱敏」）；旧参数 `redact_ner`、`redact_ner_timeout_ms`、`redact_ner_on_fail` 已废弃。
 
 意图判断是一道单选题、一次前向：选项用单字母，读第一个 token 的概率分布（`logprobs`），不让模型生成文字。
 
 脱敏识别只读**用户写的文字**（role = user 的消息；系统提示、工具结果、助手回合不送），认出的值在整个请求里都换成
-`[[LG_PERSON_N]]` / `[[LG_ADDRESS_N]]`（规则命中仍是 `[[LG_SECRET_N]]`），回复写给客户端前换回原值。
+`[[LG_PERSON_N]]` / `[[LG_ADDRESS_N]]`（规则命中按类型，如 `[[LG_EMAIL_N]]`），回复写给客户端前换回原值。
 按正文哈希缓存，客户端每轮重发的历史消息只读一次。
 
-识别**超时**（到 `redact_ner_timeout_ms` 还有消息没读完）或**出错**（服务连不上、HTTP 错误）时，按开关 `redact_ner_on_fail`：
+识别**超时**（到「脱敏」页设的时限还有消息没读完）或**出错**（服务连不上、HTTP 错误）时，按「超时或出错时」的设置：
 
 - `rules`（缺省）：这一次只按规则脱敏，请求照常发出；记一行警告、计入 `litegate_redact_ner_total{action="rules"}`。
 - `block`：拦下请求，返回 503 和 `Retry-After`（秒数 = 识别时限向上取整），不发上游、不计费。
@@ -112,6 +111,34 @@ docker compose --profile slm up -d                           # 起 litegate-slm�
 不用 compose 时见 `decision/slm/Dockerfile` 头部的 `docker run` 写法。模型目录、线程数、槽数用 compose 的
 `SLM_MODEL_DIR`、`SLM_MODEL_FILE`、`SLM_THREADS`、`SLM_PARALLEL` 调整。换 0.8B：`SLM_MODEL_FILE=Qwen3.5-0.8B-Q4_K_M.gguf`，
 并把 `slm_min_prob` 调到 0.4（0.8B 不太会选「以上都不是」、识别查全低，见 `designs/D07-local-small-model.md`）。
+
+## 脱敏
+
+控制台「数据 › 脱敏」（管理员）集中管理敏感信息脱敏，设置存在运行参数 `redact_config`（JSON，随配置导出 / 导入 / 备份），
+接口 `GET / PUT /api/redact/config`、`GET /api/redact/types`、`POST /api/redact/preview`。设计见 `designs/D08-redaction-center.md`。
+
+- **范围**：关闭 / 按 Key 或路由开启（缺省，看 Key / 路由选项 `redact`）/ 所有对话请求。
+- **类型**：识别内核是 beamai_privacy（22 类内置类型，分密钥、个人信息、网络与设备三组），每组一个总开关，每类可单独开关、选动作：
+  **脱敏**、**只提醒**（原样发出、只计数）、**拦截**（请求回 400，说明哪些类型触发）。另认 LiteGate 自己的 `lgk-` Key 与 GitHub 的 `gho_` 等令牌。
+  脱敏可再选 **format = shape**（保留格式）：密钥组、`BANK_CARD`、`ID_NUMBER`、`IBAN` 和自定义类型可选。上游看到同前缀、同长度、同字符类别的假值，回复里再按映射换回；
+  同一 API Key 派生同一把形状钥匙，跨请求稳定，不同 Key 互不关联。替身已在原请求里出现等冲突时退回占位符。`EMAIL`、`PHONE` 等不开放，免得假值变成别人真实的联系方式。
+- **脱敏词**：固定的词，可归到任一类型（缺省「自定义词」`WORD`），可选不分大小写、整词。**从不脱敏**：这些值即使被认出也原样发出（可用 `*` 通配；API Key 形状的值放不过）。
+- **自定义类型**：自己起代码（如 `EMPLOYEE_ID`）与显示名，用正则（可取分组、可加 Luhn / 长度校验）、提示词（「工号：A10293」只遮值）或词表识别，任一命中即算；
+  保存时每条样例都必须被认出。最多 64 个。
+- **本地小模型**：开着（还要 `slm_enabled`）时用小模型从用户消息里认人名 / 地址，时限与超时或出错时的处理（按规则继续 / 拦下，503）也在这里设。
+- **总览 / 按值**：「总览」按时间段（今天 / 7 天 / 30 天）显示遮掉几处、涉及请求、不同的值、只提醒几处，按天的柱图、按类型的计数，
+  来源（API Key）与去向（上游凭证 / 模型）用桑基图连线（`flows`，两侧各前 8 名、其余并为「其他」；窄屏仍是两列榜单；点连线或节点联动下方请求筛选），
+  以及按请求的列表（可按分组、本地模型、Key、上游筛，点开看请求详情）。计数出自用量小时汇总，不扫日志。
+  「按值」列出每个被遮的值：类型、开头几个字符、长度、出现在几次请求里、首次 / 最近时间、最近一次的 Key / 上游——**不存原值**，只存
+  HMAC 摘要（钥匙由主密钥派生，只用来认出同一个值）。保留天数同请求日志（`log_retention_days`），最多 10 万条；「脱敏记录」关掉后不再写。
+  接口 `GET /api/redact/summary`、`/api/redact/requests`、`/api/redact/values`。命中「拦截」类型的请求不进请求日志，计入指标 `litegate_redact_blocked_total{type}`。
+- **试一试**：按当前（含未保存的）设置识别一段文字，显示命中、发往上游的样子与还原结果，不存、不计数。
+
+占位符带类型：`[[LG_<类型>_<N>]]`，如 `[[LG_EMAIL_1]]`、`[[LG_API_KEY_2]]`、`[[LG_EMPLOYEE_ID_3]]`；同一请求里同一个值用同一个占位符，回复写给客户端前换回原值。
+保留格式时映射是「替身 → 原值」，整包、JSON 工具参数（含转义后的换行）与流式尾部扣留都支持。
+
+旧运行参数 `redact_pii`、`redact_rules`、`redact_ner`、`redact_ner_timeout_ms`、`redact_ner_on_fail` 已废弃：`redact_config` 为空时由它们推导出等价设置
+（`redact_pii` 列出的三类开、`redact_rules` 每条变成正则型自定义类型 `CUSTOM_N`），在「脱敏」页保存一次后不再生效。
 
 ## 安全
 

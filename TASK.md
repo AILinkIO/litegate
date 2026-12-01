@@ -116,6 +116,14 @@
 |---|---|---|---|---|
 | [T35](tasks/T35-local-small-model.md) | 本地小模型（llama-server + Qwen3.5，2B 缺省）：意图判断 intent_engine = slm、脱敏识别人名 / 地址、超时 / 失败开关、Docker 部署；Laya 保留 | 待评审 | beamai_extra v2.4.1 | 2 天 |
 
+## 脱敏中心（2026-12-01，设计：[D08](designs/D08-redaction-center.md)）
+
+参考 magpie：脱敏设置拆成范围 + 分组 / 逐类开关与动作，自定义脱敏类型（正则 / 提示词 / 词表），「观测 › 脱敏」总览与记录。
+
+| ID | 任务 | 状态 | 依赖 | 预估 |
+|---|---|---|---|---|
+| [T36](tasks/T36-redaction-center.md) | 脱敏中心：P1 设置与自定义类型、P2 记录与总览、P3 保留密钥格式 | 完成（v1.5.0） | beamai_extra v2.5.0（P0） | P1 3 天、P2 2 天、P3 1.5 天 |
+
 ## 通用完成标准（所有任务）
 
 - `rebar3 eunit`、`rebar3 xref`、`rebar3 dialyzer` 全绿；涉及前端时 `npm test` 全绿；

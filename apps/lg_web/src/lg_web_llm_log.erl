@@ -36,6 +36,7 @@ record(#{id := Id, kind := Kind} = Ctx, F, Stream, Body, Out, Status) ->
                  loop_detected => case maps:get(loop_detected, Result, false) of true -> true; _ -> undefined end,
                  patience_ms => maps:get(patience_ms, Out, undefined),
                  redacted => case Ctx of #{redact := RMap} -> map_size(RMap); _ -> undefined end,
+                 redaction => redaction(Ctx),
                  session => maps:get(session, Out, undefined),
                  new_turn => case maps:get(new_turn, Ctx, false) of true -> true; _ -> undefined end,
                  session_source => maps:get(session_source, Ctx, undefined),
@@ -78,6 +79,7 @@ record(#{id := Id, kind := Kind} = Ctx, F, Stream, Body, Out, Status) ->
                    {live, _} -> undefined
                end,
     ok = lg_store:record(Log, Messages),
+    record_values(Ctx, Log),
     LiveEnd = maps:filter(fun(_, V) -> V =/= undefined end,
                           maps:with([route, client, status, attempts, error, usage, cost, plan, duration_ms,
                                      ttft_ms, credential, upstream_model], Log)),
@@ -93,6 +95,26 @@ record(#{id := Id, kind := Kind} = Ctx, F, Stream, Body, Out, Status) ->
         _ ->
             save_response(F, Body, Out, Result)
     end.
+
+%% 脱敏的按请求记录：按类型 / 来源 / 分组计数与小模型状态（off | ok | timeout | error），不含原值
+redaction(#{redact_stats := Stats, redact_engine := E} = Ctx) ->
+    case lg_redact:summary(Stats, E) of
+        undefined -> undefined;
+        R -> R#{ner => maps:get(redact_ner, Ctx, off)}
+    end;
+redaction(_) ->
+    undefined.
+
+%% 脱敏的按值记录（设置 record 开着时）：类型取自占位符，原值只用来算摘要 / 开头 / 长度
+record_values(#{redact := Map, redact_engine := #{record := true}}, Log) ->
+    try
+        lg_store_redact:record_values([{lg_redact:placeholder_kind(Ph), V} || Ph := V <- lg_redact:placeholder_map(Map)],
+                                      maps:with([ts, key_id, credential, route, model], Log#{ts => lg_time:now_ms()}))
+    catch
+        C:R -> logger:warning("redaction value records failed: ~p:~p", [C, R])
+    end;
+record_values(_, _) ->
+    ok.
 
 %% 提示词构成：对话请求按系统提示、工具、历史、本轮输入、图片估算 token
 context(chat, F, Body) ->

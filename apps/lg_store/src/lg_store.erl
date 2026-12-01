@@ -45,7 +45,8 @@ record(#{id := Id} = Log0, Messages) ->
                   V <- [maps:get(F, Log, undefined)], is_binary(V), V =/= <<>>, byte_size(V) < 256]
         ++ [lg_store_keys:idx_key(t, T, Key) || T <- Tags]
         ++ [lg_store_keys:idx_key(c, C, Key) || C <- Clients]
-        ++ [lg_store_keys:idx_key(e, <<>>, Key) || is_error(Log)],
+        ++ [lg_store_keys:idx_key(e, <<>>, Key) || is_error(Log)]
+        ++ [lg_store_keys:idx_key(x, <<>>, Key) || is_map_key(redaction, Log)],
     Record = Messages =/= undefined andalso lg_config:get(record_messages),
     Msgs = case Record of
                true -> term_to_binary(strip_data_uris(Messages), [{compressed, 6}]);
@@ -66,7 +67,16 @@ record(#{id := Id} = Log0, Messages) ->
     end,
     lg_store_writer:record({Key, IdxKeys, term_to_binary(Log), Msgs, Doc},
                            [{Hour, Dims} | [{Hour, {tag, T}} || T <- Tags] ++ [{Hour, {client, C}} || C <- Clients]],
-                           usage_delta(Log)).
+                           maps:merge(usage_delta(Log), redact_delta(maps:get(redaction, Log, #{})))).
+
+%% 脱敏计数进小时汇总（键都是元组，/api/usage 的输出会滤掉）：{rx, 类型} 遮掉几处、{rxw, 类型} 只提醒几处、
+%% {rxs, 来源} 谁认出的、{rx, req} 有脱敏命中的请求数。总览从这里出（lg_store_redact:summary/1）
+redact_delta(R) when map_size(R) =:= 0 ->
+    #{};
+redact_delta(R) ->
+    C = fun(Tag, M) -> #{{Tag, K} => N || K := N <- M, is_integer(N)} end,
+    lists:foldl(fun maps:merge/2, #{{rx, req} => 1},
+                [C(rx, maps:get(types, R, #{})), C(rxw, maps:get(warned, R, #{})), C(rxs, maps:get(sources, R, #{}))]).
 
 %% @doc 是否计入错误索引（$e）：status ≥ 400 或 error 非空。是 errors_only 条件（error 非空）的超集。
 -spec is_error(map()) -> boolean().
@@ -244,11 +254,16 @@ logs(Q) ->
     Limit = max(1, min(maps:get(limit, Q, ?DEFAULT_LIMIT), ?MAX_LIMIT)),
     Filters = [{F, V} || F <- [session, tag, client, key_id, route, user_id], V <- [maps:get(F, Q, undefined)],
                          is_binary(V)],
+    %% 不走索引、只在扫描时比对的条件：上游凭证；脱敏（redacted_only，可再按 redact_group：分组名或 model = 小模型认出的）
+    Extra = [{F, V} || F <- [credential, upstream_model], V <- [maps:get(F, Q, undefined)], is_binary(V)],
+    Redacted = maps:get(redacted_only, Q, false) =:= true,
+    RGroup = maps:get(redact_group, Q, undefined),
     Keep = fun(Log) ->
                    lists:all(fun({tag, V}) -> lists:member(V, maps:get(tags, Log, []));
-                                ({F, V}) -> maps:get(F, Log, undefined) =:= V end, Filters)
+                                ({F, V}) -> maps:get(F, Log, undefined) =:= V end, Filters ++ Extra)
                        andalso (not maps:get(errors_only, Q, false)
                                 orelse maps:get(error, Log, undefined) =/= undefined)
+                       andalso (not Redacted orelse redact_match(maps:get(redaction, Log, undefined), RGroup))
            end,
     Cursor = case maps:get(cursor, Q, undefined) of
                  undefined -> undefined;
@@ -257,6 +272,7 @@ logs(Q) ->
     ErrIdx = maps:get(errors_only, Q, false) =:= true
         andalso lg_store_migrate:ready(errors, lg_store_keys:log_bounds(From, To)),
     {Items, More} = case Filters of
+                        _ when Redacted -> scan_idx(x, <<>>, From, To, Cursor, Limit, Keep);
                         _ when ErrIdx -> scan_idx(e, <<>>, From, To, Cursor, Limit, Keep);
                         [{F, V} | _] -> scan_idx(idx_type(F), V, From, To, Cursor, Limit, Keep);
                         [] -> scan_logs(From, To, Cursor, Limit, Keep)
@@ -266,6 +282,11 @@ logs(Q) ->
                          true -> maps:get(id, lists:last(Items));
                          false -> null
                      end}.
+
+redact_match(undefined, _) -> false;
+redact_match(_, undefined) -> true;
+redact_match(R, model) -> maps:get(model, maps:get(sources, R, #{}), 0) > 0;
+redact_match(R, Group) -> maps:get(Group, maps:get(groups, R, #{}), 0) > 0.
 
 scan_logs(From, To, Cursor, Limit, Keep) ->
     {Lo0, Hi} = lg_store_keys:log_bounds(From, To),
@@ -493,7 +514,7 @@ status() ->
          Dir = filename:join(Root, atom_to_list(C)),
          Bytes = lists:sum([filelib:file_size(F) || F <- filelib:wildcard(filename:join(Dir, "*"))]),
          #{cask => C, keys => Keys, bytes => Bytes, needs_merge => bitcask:needs_merge(H) =/= false}
-     end || C <- [logs, msgs, idx, usage, search, cache, responses, alerts, sessions]].
+     end || C <- [logs, msgs, idx, usage, search, cache, responses, alerts, sessions, redact]].
 
 %% @doc 读取响应缓存（过期视为未命中，由保留清理删除）。请求热路径调用：句柄不可用
 %% （存储正在重启 / 未启动）或读失败时按未命中处理，不抛异常。

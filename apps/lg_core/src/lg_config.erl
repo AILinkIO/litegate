@@ -66,6 +66,9 @@ defaults() ->
       keepalive_ms => 15000,
       %% 敏感信息脱敏（Key / 路由选项 redact 开启）：自定义规则 JSON 数组 [{"name": …, "pattern": 正则}]；
       %% 额外启用的个人信息类别，逗号分隔：id_card, bank_card, phone
+      %% 脱敏设置（脱敏中心，designs/D08）：JSON 串，由控制台「脱敏」页读写（lg_redact_cfg）；为空时从下面几个旧参数推导。
+      %% 旧参数 redact_rules / redact_pii / redact_ner / redact_ner_timeout_ms / redact_ner_on_fail 已废弃，只在 redact_config 为空时生效
+      redact_config => <<>>,
       redact_rules => <<>>,
       %% 中间件插件目录（*.beam 与 */ebin/*.beam），空为 <data_dir>/plugins
       middleware_plugin_dir => <<>>,

@@ -76,6 +76,7 @@ cleanup() ->
                      Cutoff = Start - N * ?DAY_MS,
                      (purge_logs(Cutoff, Stats0))#{responses => purge_expired(responses, created_at, Cutoff),
                                                   sessions => purge_sessions(Cutoff),
+                                                  redact_values => purge_values(Cutoff),
                                                   alerts => purge_alerts(Cutoff)};
                  _ -> Stats0
              end,
@@ -84,8 +85,9 @@ cleanup() ->
                  _ -> Stats1
              end,
     Stats3 = Stats2#{cache => purge_expired(cache, expires_at, Start)},
-    Merged = [C || C <- [logs, msgs, idx, usage, search, cache, responses, alerts, sessions], merge(C)],
-    Result = Stats3#{merged => Merged, at => Start, duration_ms => lg_time:now_ms() - Start, migration => Migration,
+    Stats4 = Stats3#{redact_over_limit => cap_values(lg_store_redact:max_values())},
+    Merged = [C || C <- lg_store_handles:casks(), merge(C)],
+    Result = Stats4#{merged => Merged, at => Start, duration_ms => lg_time:now_ms() - Start, migration => Migration,
                      log_retention_days => LogDays, usage_retention_days => UsageDays},
     ok = lg_db:write(#lg_meta{key = store_janitor, value = Result}),
     maps:get(logs, Result) + maps:get(usage, Result) > 0 andalso
@@ -170,6 +172,38 @@ purge_sessions(Cutoff) ->
         {B, N} ->
             done(B),
             N
+    end.
+
+%% 脱敏按值记录按最近出现过期（同会话）
+purge_values(Cutoff) ->
+    H = persistent_term:get({lg_store, redact}),
+    {_, Lo} = lg_store_keys:recent_bounds(Cutoff, Cutoff + 1),
+    Fun = fun(K, _V, _Ts, _Ord, {B, N}) ->
+                  {add(lg_store_keys:value_key(lg_store_keys:recent_sid(K)), add(K, B)), N + 1}
+          end,
+    case bitcask:range_fold(H, {Lo, <<$b>>}, [], Fun, {batch([redact]), 0}) of
+        {error, R} ->
+            logger:error("store cleanup redaction values scan failed: ~p", [R]),
+            0;
+        {B, N} ->
+            done(B),
+            N
+    end.
+
+%% 条数上限：最近出现键新→旧，第 Max 条以后的连同记录删掉
+cap_values(Max) ->
+    H = persistent_term:get({lg_store, redact}),
+    Fun = fun(K, _V, _Ts, _Ord, {B, N}) when N >= Max ->
+                  {add(lg_store_keys:value_key(lg_store_keys:recent_sid(K)), add(K, B)), N + 1};
+             (_K, _V, _Ts, _Ord, {B, N}) ->
+                  {B, N + 1}
+          end,
+    case bitcask:range_fold(H, {<<$a>>, <<$b>>}, [], Fun, {batch([redact]), 0}) of
+        {error, R} ->
+            logger:error("store cleanup redaction values cap failed: ~p", [R]),
+            0;
+        {B, _} ->
+            done(B) div 2   %% 每个值两个键：记录与最近出现键
     end.
 
 %% 维度行之外另删同一时段的派生行（总量 / 费用分解，见 lg_store_keys）；统计只计维度行

@@ -5,6 +5,28 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.5.0 — 2026-12-01
+
+### 新增
+
+- **脱敏中心**：控制台「数据 › 脱敏」页集中管理脱敏（设置存运行参数 `redact_config`，随配置导出 / 导入）：
+  - 范围：关闭 / 按 Key 或路由开启 / 所有对话请求；
+  - 识别改用 beamai_privacy 2.5.0：22 类内置类型分三组，逐组总开关、逐类开关与动作（脱敏 / 只提醒 / 拦截 = 400）；
+  - 脱敏词、从不脱敏名单；自定义类型（正则 + 校验 / 提示词 / 词表，样例必须命中）；
+  - 保留格式替身：密钥、卡号 / 证件 / IBAN 与自定义类型可选 `shape`，按 API Key 稳定派生；整包、JSON 参数与流式还原；
+  - 「试一试」按未保存的设置预览命中、脱敏后与还原后的文字；
+  - 接口 `GET / PUT /api/redact/config`、`GET /api/redact/types`、`POST /api/redact/preview`；
+  - 「总览」：时间段内遮掉几处、涉及请求、不同的值、只提醒，按天 / 按类型，Key → 上游凭证 / 模型桑基图与窄屏榜单，按请求列表（`GET /api/redact/summary`、`/api/redact/requests`）；
+  - 「按值」：每个被遮的值的类型、开头、长度、次数、最近的 Key / 上游，只存 HMAC 摘要不存原值（新存储 `redact`，`GET /api/redact/values`）；
+  - 请求日志新增 `redaction` 字段（按类型 / 来源计数、只提醒的类型、小模型状态），详情里显示；新指标 `litegate_redact_blocked_total{type}`。
+    字段还包含 `shaped`（保留格式按类型计数）与 `fallback`（冲突退回占位符次数）。
+
+### 变更
+
+- **占位符按类型命名**：`[[LG_SECRET_N]]` 改为 `[[LG_API_KEY_N]]`、`[[LG_EMAIL_N]]`、`[[LG_EMPLOYEE_ID_N]]` 等（编号仍在各类型间共用）。
+- 旧运行参数 `redact_pii`、`redact_rules`、`redact_ner*` 废弃、从运行参数页移除：`redact_config` 为空时由它们推导出等价设置，在「脱敏」页保存一次后不再生效。
+- beamai_privacy 升到 v2.5.0。
+
 ## 1.4.1 — 2026-12-01
 
 ### 变更

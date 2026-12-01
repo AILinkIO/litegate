@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "LiteGate API",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "LiteGate LLM gateway: /v1/* are gateway endpoints (gateway API key); /api/* are console management endpoints (console session; no authentication when login is disabled)."
  },
  "tags": [
@@ -44,6 +44,9 @@
   },
   {
    "name": "Alerts"
+  },
+  {
+   "name": "Redaction"
   },
   {
    "name": "Settings & storage"
@@ -2780,6 +2783,366 @@
           ]
          }
         ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/config": {
+   "get": {
+    "tags": [
+     "Redaction"
+    ],
+    "summary": "Current redaction settings (source: saved, or legacy = derived from the old settings), all types and their effective state",
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Redaction"
+    ],
+    "summary": "Save the redaction settings (replaces the whole config; missing fields take defaults)",
+    "description": "scope: off | opt_in (only requests whose key or route has the redact option) | all. types: per-type enabled / action / format overrides (mask | warn = count only | block = reject with 400; format = placeholder | shape, where shape is available for secrets, BANK_CARD, ID_NUMBER, IBAN and custom types). custom_types: custom types (at least one of regex, cues, words; every sample must be matched). Stored in the redact_config setting and included in config export / import.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "example": {
+        "scope": "opt_in",
+        "record": true,
+        "groups": {
+         "secret": true,
+         "pii": true,
+         "network": true,
+         "custom": true
+        },
+        "types": {
+         "API_KEY": {
+          "enabled": true,
+          "action": "mask",
+          "format": "shape"
+         },
+         "EMAIL": {
+          "enabled": true,
+          "action": "warn"
+         }
+        },
+        "model": {
+         "enabled": true,
+         "timeout_ms": 3000,
+         "on_fail": "rules"
+        },
+        "words": [
+         {
+          "text": "Project Phoenix",
+          "type": "WORD",
+          "ignore_case": false,
+          "whole_word": false
+         }
+        ],
+        "never": [
+         "noreply@example.com"
+        ],
+        "custom_types": [
+         {
+          "code": "EMPLOYEE_ID",
+          "name": "Employee ID",
+          "enabled": true,
+          "action": "mask",
+          "format": "placeholder",
+          "regex": [],
+          "cues": {
+           "words": [
+            "Staff ID",
+            "Employee ID"
+           ],
+           "value": "alnum",
+           "min": 4,
+           "max": 12,
+           "pattern": null
+          },
+          "words": [],
+          "samples": [
+           "My Employee ID: A10293"
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/summary": {
+   "get": {
+    "tags": [
+     "Redaction"
+    ],
+    "summary": "Redaction overview: masked count, requests, warnings and distinct values in a period; by type / source / day; top 8 API keys and upstream credentials; flows are key → upstream links (flow_to selects the target side)",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Start (ms), default 7 days ago"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "End (ms), default now"
+    },
+    {
+     "name": "flow_to",
+     "in": "query",
+     "required": false,
+     "schema": {
+      "type": "string"
+     },
+     "description": "Sankey target: credential (default) | model"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/requests": {
+   "get": {
+    "tags": [
+     "Redaction"
+    ],
+    "summary": "Requests with redaction hits (newest first, cursor paging), with per-type / per-source counts and no original values",
+    "parameters": [
+     {
+      "name": "group",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "secret | pii | network | custom | model (found by the small model)"
+     },
+     {
+      "name": "key_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "API Key"
+     },
+     {
+      "name": "credential",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Upstream credential"
+    },
+    {
+     "name": "upstream_model",
+     "in": "query",
+     "required": false,
+     "schema": {
+      "type": "string"
+     },
+     "description": "Upstream model"
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Start (ms)"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "End (ms)"
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "next_cursor of the previous page"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Page size"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/values": {
+   "get": {
+    "tags": [
+     "Redaction"
+    ],
+    "summary": "By-value records (most recent first): type, leading characters, length, request count, first / last seen, last API key / upstream; original values are not stored (HMAC digest only)",
+    "parameters": [
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Type"
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Search by leading characters"
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "next_cursor of the previous page"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Page size"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/types": {
+   "get": {
+    "tags": [
+     "Redaction"
+    ],
+    "summary": "All redaction types (built-in and custom): group, detector, names / descriptions (zh, en), example, switch and action; shape says whether format-preserving is selectable",
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/preview": {
+   "post": {
+    "tags": [
+     "Redaction"
+    ],
+    "summary": "Try it: detect a text with the current (or a given unsaved) config; returns segments (hits carry format), masked and restored text; nothing is counted or stored",
+    "description": "With model = true the local small model is called too (it must be enabled); the returned model is off | used | timeout | error. text is at most 100 KB.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "example": {
+        "text": "my key is sk-live0123456789abcdefghijkl",
+        "model": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
        }
       }
      }

@@ -14,6 +14,7 @@ api_test_() ->
               ?_test(user_scoping(Ctx)),
               ?_test(users_self_protection(Ctx)),
               ?_test(settings(Ctx)),
+              ?_test(redact_api(Ctx)),
               ?_test(logs_and_usage(Ctx)),
               ?_test(limits_and_budgets(Ctx)),
               ?_test(store(Ctx)),
@@ -237,6 +238,25 @@ settings(#{admin := A} = Ctx) ->
     {200, #{<<"value">> := <<"zh">>, <<"source">> := <<"default">>}} =
         api(Ctx, A, <<"PUT">>, <<"/api/settings/alert_language">>, #{<<"value">> => null}).
 
+redact_api(#{admin := A} = Ctx) ->
+    %% 类型目录标出能否保留格式；API 校验只允许可选类型设 shape
+    {200, Types} = api(Ctx, A, <<"GET">>, <<"/api/redact/types">>),
+    ByKind = maps:from_list([{maps:get(<<"kind">>, T), T} || T <- Types]),
+    ?assertEqual(true, maps:get(<<"shape">>, maps:get(<<"API_KEY">>, ByKind))),
+    ?assertEqual(false, maps:get(<<"shape">>, maps:get(<<"EMAIL">>, ByKind))),
+    {200, #{<<"config">> := #{<<"types">> := Saved}}} =
+        api(Ctx, A, <<"PUT">>, <<"/api/redact/config">>,
+            #{<<"types">> => #{<<"API_KEY">> => #{<<"enabled">> => true, <<"action">> => <<"mask">>, <<"format">> => <<"shape">>}}}),
+    ?assertEqual(<<"shape">>, maps:get(<<"format">>, maps:get(<<"API_KEY">>, Saved))),
+    ?assertMatch({400, #{<<"error">> := #{<<"message">> :=
+                                          <<"types.EMAIL.format: shape is not allowed for this type">>}}},
+                 api(Ctx, A, <<"PUT">>, <<"/api/redact/config">>,
+                     #{<<"types">> => #{<<"EMAIL">> => #{<<"enabled">> => true, <<"action">> => <<"mask">>, <<"format">> => <<"shape">>}}})),
+    %% summary 支持 flow_to，并始终返回 flows 结构；非法值 400
+    {200, Summary} = api(Ctx, A, <<"GET">>, <<"/api/redact/summary?flow_to=model">>),
+    ?assertMatch(#{<<"to">> := <<"model">>, <<"links">> := [], <<"other">> := _}, maps:get(<<"flows">>, Summary)),
+    ?assertMatch({400, _}, api(Ctx, A, <<"GET">>, <<"/api/redact/summary?flow_to=client">>)).
+
 logs_and_usage(#{admin := A} = Ctx) ->
     {ok, #{<<"id">> := Uid}} = {ok, hd([lg_users:to_map(X) || X <- lg_users:list(),
                                                               element(3, X) =:= <<"dev">>])},
@@ -406,7 +426,7 @@ limits_and_budgets(#{admin := A} = Ctx) ->
 
 store(#{admin := A} = Ctx) ->
     {200, #{<<"casks">> := Casks, <<"cleanup">> := _}} = api(Ctx, A, <<"GET">>, <<"/api/store">>),
-    ?assertEqual([<<"logs">>, <<"msgs">>, <<"idx">>, <<"usage">>, <<"search">>, <<"cache">>, <<"responses">>, <<"alerts">>, <<"sessions">>],
+    ?assertEqual([<<"logs">>, <<"msgs">>, <<"idx">>, <<"usage">>, <<"search">>, <<"cache">>, <<"responses">>, <<"alerts">>, <<"sessions">>, <<"redact">>],
                  [maps:get(<<"cask">>, C) || C <- Casks]),
     {200, #{<<"logs">> := 0, <<"merged">> := _}} = api(Ctx, A, <<"POST">>, <<"/api/store/cleanup">>),
     {200, #{<<"cleanup">> := #{<<"at">> := _}}} = api(Ctx, A, <<"GET">>, <<"/api/store">>),

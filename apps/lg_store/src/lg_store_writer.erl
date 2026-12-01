@@ -5,6 +5,7 @@
 %% - 用量：内存累加，每 5s（或 flush/0 时）读-改-写合并到小时汇总；单写者无需 CAS。同一原子批里
 %%   维护每小时总量行与费用分解行（派生行，见 lg_store_keys；旧数据由 lg_store_migrate 回填）
 %% - 会话汇总：内存累加，随日志一起读-改-写合并，同时更新最近活动键
+%% - 脱敏按值记录（redact cask）：同会话汇总，按值摘要累加，随日志一起读-改-写合并并更新最近出现键
 %% - 背压：投递时按积压计数（atomics，投递 +1、处理 -1）分级降级：超过 store_queue_soft 丢弃对话、
 %%   检索文档与响应缓存，超过 store_queue_hard 只保留用量增量；计数 litegate_store_degraded_total{level}
 %% - 写盘错误：计数 litegate_store_write_errors_total{cask} 并进入 /health。用量 / 会话只在原子批写入
@@ -12,8 +13,8 @@
 -module(lg_store_writer).
 -behaviour(gen_server).
 
--export([start_link/0, record/3, session/2, flush/0, flush/1, delete/2, put/3, put/4, migrate/4,
-         merge_session/2]).
+-export([start_link/0, record/3, session/2, values/1, flush/0, flush/1, delete/2, put/3, put/4, migrate/4,
+         merge_session/2, merge_value/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -define(BATCH_MS, 50).
@@ -33,6 +34,7 @@
     batch_timer :: reference() | undefined,
     usage = #{} :: #{{non_neg_integer(), tuple()} => map()},
     sessions = #{} :: #{binary() => map()},
+    values = #{} :: #{binary() => map()},
     alive_at = 0 :: non_neg_integer()
 }).
 
@@ -62,6 +64,11 @@ record({Key, IdxKeys, Log, _Msgs, _Doc} = Entry, UsageKeys, UsageDelta) ->
     end.
 
 %% @doc 累加一次请求到会话汇总（随下一批日志落盘）。
+%% @doc 投递脱敏按值记录的增量 [{值摘要, 记录}]（record 见 lg_store_redact:record_values/2）
+-spec values([{binary(), map()}]) -> ok.
+values([]) -> ok;
+values(Vs) -> send({values, Vs}).
+
 -spec session(binary(), map()) -> ok.
 session(Sid, Delta) ->
     send({session, Sid, Delta}).
@@ -177,6 +184,10 @@ cast({put, Cask, Key, Value}, #st{handles = Handles} = S) ->
 cast({put_batch, Cask, Ops}, #st{handles = Handles} = S) ->
     _ = put_batch(Cask, maps:get(Cask, Handles), Ops),
     {noreply, S};
+cast({values, Vs}, #st{values = V0} = S) ->
+    V1 = lists:foldl(fun({D, Delta}, Acc) -> maps:update_with(D, fun(Old) -> merge_value(Old, Delta) end, Delta, Acc) end,
+                     V0, Vs),
+    {noreply, ensure_timer(S#st{values = V1})};
 cast({session, Sid, Delta}, #st{sessions = Ss} = S) ->
     S1 = S#st{sessions = maps:update_with(Sid, fun(Old) -> merge_session(Old, Delta) end, Delta, Ss)},
     {noreply, ensure_timer(S1)};
@@ -248,10 +259,10 @@ ensure_timer(#st{batch_timer = undefined} = S) ->
 ensure_timer(S) ->
     S.
 
-flush_logs(#st{pending = [], sessions = Ss} = S) when map_size(Ss) =:= 0 ->
+flush_logs(#st{pending = [], sessions = Ss, values = Vs} = S) when map_size(Ss) =:= 0, map_size(Vs) =:= 0 ->
     S;
 flush_logs(#st{pending = []} = S) ->
-    flush_sessions(S);
+    flush_values(flush_sessions(S));
 flush_logs(#st{pending = P, handles = H, batch_timer = T} = S) ->
     T =:= undefined orelse erlang:cancel_timer(T),
     Entries = lists:reverse(P),
@@ -262,7 +273,7 @@ flush_logs(#st{pending = P, handles = H, batch_timer = T} = S) ->
     %% 检索文档交给 lg_store_indexer（尽力而为，不影响日志）；日志没写成就不索引
     Logged =:= ok andalso
         lg_store_indexer:index([{K, Doc} || {K, _, _, _, Doc} <- Entries, Doc =/= undefined]),
-    flush_sessions(S#st{pending = [], pending_n = 0, batch_timer = undefined}).
+    flush_values(flush_sessions(S#st{pending = [], pending_n = 0, batch_timer = undefined})).
 
 %% 会话汇总读-改-写；最近活动变化时删旧的最近活动键、写新的
 flush_sessions(#st{sessions = Ss} = S) when map_size(Ss) =:= 0 ->
@@ -291,6 +302,44 @@ flush_sessions(#st{sessions = Ss, handles = #{sessions := H}} = S) ->
         ok -> S#st{sessions = #{}};
         error -> S  %% 原子批未写入任何内容，保留增量稍后重试
     end.
+
+%% 脱敏按值记录读-改-写；最近出现变化时换最近出现键
+flush_values(#st{values = Vs} = S) when map_size(Vs) =:= 0 ->
+    S;
+flush_values(#st{values = Vs, handles = #{redact := H}} = S) ->
+    Ops = fun() -> lists:append(
+            [begin
+                 Key = lg_store_keys:value_key(D),
+                 {Merged, OldLast} = case bitcask:get(H, Key) of
+                                         {ok, Old} ->
+                                             O = binary_to_term(Old),
+                                             {merge_value(O, Delta), maps:get(last_ts, O)};
+                                         not_found ->
+                                             {Delta, undefined}
+                                     end,
+                 Last = maps:get(last_ts, Merged),
+                 [{put, Key, term_to_binary(Merged)}]
+                     ++ case OldLast of
+                            Last -> [];
+                            undefined -> [{put, lg_store_keys:recent_key(Last, D), <<>>}];
+                            _ -> [{remove, lg_store_keys:recent_key(OldLast, D)},
+                                  {put, lg_store_keys:recent_key(Last, D), <<>>}]
+                        end
+             end || D := Delta <- Vs]) end,
+    case write(redact, H, Ops) of
+        ok -> S#st{values = #{}};
+        error -> S
+    end.
+
+%% @doc 合并两份按值记录：次数相加，首次取最早，最近一次的时间与 Key / 上游等取较新的那份。
+-spec merge_value(map(), map()) -> map().
+merge_value(A, B) ->
+    {Old, New} = case maps:get(last_ts, B) >= maps:get(last_ts, A) of
+                     true -> {A, B};
+                     false -> {B, A}
+                 end,
+    New#{count => maps:get(count, A) + maps:get(count, B),
+         first_ts => min(maps:get(first_ts, Old), maps:get(first_ts, New))}.
 
 %% @doc 合并两份会话汇总：时间取最早 / 最晚，数值相加，列表取并集（最多 10 项），其余取后者。
 -spec merge_session(map(), map()) -> map().

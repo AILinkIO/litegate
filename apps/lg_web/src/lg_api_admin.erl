@@ -338,6 +338,81 @@ handle_(<<"POST">>, [<<"otlp">>, <<"test-metric">>], _U, Req) ->
             end
     end;
 
+%% ---- 脱敏设置（脱敏中心，designs/D08）----
+handle_(<<"GET">>, [<<"redact">>, <<"config">>], _U, Req) ->
+    {Src, C} = lg_redact_cfg:get(),
+    lg_api:reply(200, redact_config_out(Src, C), Req);
+handle_(<<"PUT">>, [<<"redact">>, <<"config">>], _U, Req0) ->
+    {Body, Req} = lg_api:body(Req0),
+    case lg_redact_cfg:save(Body) of
+        {ok, C} -> lg_api:reply(200, redact_config_out(saved, C), Req);
+        {error, Why} -> lg_api:reply(400, lg_api:err(<<"invalid_request">>, Why), Req)
+    end;
+%% 总览（时间段统计、按天、按 Key / 上游的榜单）、按请求、按值（designs/D08 §6）
+handle_(<<"GET">>, [<<"redact">>, <<"summary">>], _U, Req) ->
+    Q = cowboy_req:parse_qs(Req),
+    FlowTo = case lg_api:qs(<<"flow_to">>, Q) of
+                 undefined -> credential;
+                 <<"credential">> -> credential;
+                 <<"model">> -> model;
+                 _ -> throw({reply, 400, lg_api:err(<<"invalid_request">>, <<"flow_to must be credential or model">>), Req})
+             end,
+    lg_api:reply(200, lg_store_redact:summary(present(#{from => lg_api:int_qs(<<"from">>, Q), to => lg_api:int_qs(<<"to">>, Q),
+                                                        flow_to => FlowTo})), Req);
+handle_(<<"GET">>, [<<"redact">>, <<"requests">>], _U, Req) ->
+    Q = cowboy_req:parse_qs(Req),
+    Group = case lg_api:qs(<<"group">>, Q) of
+                undefined -> undefined;
+                G -> case lists:member(G, [<<"secret">>, <<"pii">>, <<"network">>, <<"custom">>, <<"model">>]) of
+                         true -> binary_to_atom(G);
+                         false -> throw({reply, 400, lg_api:err(<<"invalid_request">>, <<"group must be secret, pii, network, custom or model">>), Req})
+                     end
+            end,
+    #{items := Items, next_cursor := Next} =
+        lg_store:logs(present(#{redacted_only => true, redact_group => Group,
+                                from => lg_api:int_qs(<<"from">>, Q), to => lg_api:int_qs(<<"to">>, Q),
+                                limit => lg_api:int_qs(<<"limit">>, Q), cursor => lg_api:qs(<<"cursor">>, Q),
+                                key_id => lg_api:qs(<<"key_id">>, Q), credential => lg_api:qs(<<"credential">>, Q),
+                                upstream_model => lg_api:qs(<<"upstream_model">>, Q)})),
+    Slim = [maps:with([id, ts, status, key_id, route, model, credential, upstream_model, client, redacted, redaction], L)
+            || L <- Items],
+    lg_api:reply(200, #{<<"items">> => lg_api:clean(Slim), <<"next_cursor">> => Next}, Req);
+handle_(<<"GET">>, [<<"redact">>, <<"values">>], _U, Req) ->
+    Q = cowboy_req:parse_qs(Req),
+    lg_api:reply(200, lg_store_redact:values(present(#{kind => lg_api:qs(<<"kind">>, Q), q => lg_api:qs(<<"q">>, Q),
+                                                       cursor => lg_api:qs(<<"cursor">>, Q),
+                                                       limit => lg_api:int_qs(<<"limit">>, Q)})), Req);
+handle_(<<"GET">>, [<<"redact">>, <<"types">>], _U, Req) ->
+    {_, C} = lg_redact_cfg:get(),
+    lg_api:reply(200, lg_redact_cfg:types(C), Req);
+handle_(<<"POST">>, [<<"redact">>, <<"preview">>], _U, Req0) ->
+    {Body, Req} = lg_api:body(Req0),
+    Text = case maps:get(<<"text">>, Body, undefined) of
+               T when is_binary(T), byte_size(T) =< 102400 -> T;
+               _ -> throw({reply, 400, lg_api:err(<<"invalid_request">>, <<"text must be a string of at most 100 KB">>), Req})
+           end,
+    %% 可按未保存的设置预览；不给就用当前设置
+    Engine = case maps:get(<<"config">>, Body, null) of
+                 null -> lg_redact_cfg:engine();
+                 Cfg ->
+                     case lg_redact_cfg:validate(Cfg) of
+                         {ok, C} -> lg_redact_cfg:engine(C);
+                         {error, Why} -> throw({reply, 400, lg_api:err(<<"invalid_request">>, Why), Req})
+                     end
+             end,
+    {Ents, Model} = case maps:get(<<"model">>, Body, false) =:= true andalso lg_slm_ner:active(Engine) of
+                        false -> {[], <<"off">>};
+                        true ->
+                            #{model := #{timeout_ms := Ms}} = Engine,
+                            case lg_slm_ner:entities([Text], max(Ms, 10000)) of
+                                {ok, Es} -> {Es, <<"used">>};
+                                {error, {timeout, _}} -> {[], <<"timeout">>};
+                                {error, _} -> {[], <<"error">>}
+                            end
+                    end,
+    P = lg_redact:preview(Text, Engine, Ents),
+    lg_api:reply(200, P#{model => Model}, Req);
+
 %% ---- 运行参数 ----
 handle_(<<"GET">>, [<<"settings">>], _U, Req) ->
     lg_api:reply(200, [setting_out(S) || S <- lg_config:all()], Req);
@@ -421,3 +496,9 @@ same_type(_, _) -> false.
 
 printable(V) when is_list(V) -> unicode:characters_to_binary(V);
 printable(V) -> V.
+
+redact_config_out(Src, C) ->
+    #{<<"config">> => C, <<"source">> => Src, <<"types">> => lg_redact_cfg:types(C),
+      <<"slm_enabled">> => lg_slm:enabled(), <<"max_custom_types">> => lg_redact_cfg:max_custom_types()}.
+
+present(M) -> maps:filter(fun(_, V) -> V =/= undefined end, M).

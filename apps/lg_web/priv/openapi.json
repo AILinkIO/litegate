@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "LiteGate API",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "LiteGate LLM 网关：/v1/* 为网关接口（网关 API Key），/api/* 为控制台管理接口（控制台会话；未开启登录时无需鉴权）。"
  },
  "tags": [
@@ -44,6 +44,9 @@
   },
   {
    "name": "告警"
+  },
+  {
+   "name": "脱敏"
   },
   {
    "name": "运行参数与存储"
@@ -2780,6 +2783,366 @@
           ]
          }
         ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/config": {
+   "get": {
+    "tags": [
+     "脱敏"
+    ],
+    "summary": "当前脱敏设置（source：saved = 已保存；legacy = 由旧运行参数推导）、全部类型及其生效状态",
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "脱敏"
+    ],
+    "summary": "保存脱敏设置（整份替换；缺的项取缺省）",
+    "description": "scope：off | opt_in（Key / 路由选项 redact 开着才遮）| all。types：按类型覆盖 enabled / action / format（mask 遮 | warn 只提醒 | block 拦下，请求回 400；format = placeholder 占位符 | shape 保留格式，只有密钥、BANK_CARD、ID_NUMBER、IBAN 与自定义类型可选 shape）。custom_types：自定义类型（regex / cues 提示词 / words 词表，至少一种；samples 每条都要被认出）。存在运行参数 redact_config 里，随配置导出 / 导入。",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "example": {
+        "scope": "opt_in",
+        "record": true,
+        "groups": {
+         "secret": true,
+         "pii": true,
+         "network": true,
+         "custom": true
+        },
+        "types": {
+         "API_KEY": {
+          "enabled": true,
+          "action": "mask",
+          "format": "shape"
+         },
+         "EMAIL": {
+          "enabled": true,
+          "action": "warn"
+         }
+        },
+        "model": {
+         "enabled": true,
+         "timeout_ms": 3000,
+         "on_fail": "rules"
+        },
+        "words": [
+         {
+          "text": "青鸾",
+          "type": "WORD",
+          "ignore_case": false,
+          "whole_word": false
+         }
+        ],
+        "never": [
+         "noreply@example.com"
+        ],
+        "custom_types": [
+         {
+          "code": "EMPLOYEE_ID",
+          "name": "工号",
+          "enabled": true,
+          "action": "mask",
+          "format": "placeholder",
+          "regex": [],
+          "cues": {
+           "words": [
+            "工号",
+            "Employee ID"
+           ],
+           "value": "alnum",
+           "min": 4,
+           "max": 12,
+           "pattern": null
+          },
+          "words": [],
+          "samples": [
+           "工号：A10293"
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/summary": {
+   "get": {
+    "tags": [
+     "脱敏"
+    ],
+    "summary": "脱敏总览：时间段内遮掉几处、涉及的请求、只提醒几处、不同的值；按类型 / 来源 / 天；按 Key、按上游凭证的前 8 名；flows 为 Key → 上游连线（flow_to 选择右侧维度）",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "开始时间（毫秒），缺省 7 天前"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "结束时间（毫秒），缺省现在"
+    },
+    {
+     "name": "flow_to",
+     "in": "query",
+     "required": false,
+     "schema": {
+      "type": "string"
+     },
+     "description": "连线右侧维度：credential（缺省）| model"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/requests": {
+   "get": {
+    "tags": [
+     "脱敏"
+    ],
+    "summary": "有脱敏命中的请求（新→旧，游标分页），每条带按类型 / 来源计数，不含原值",
+    "parameters": [
+     {
+      "name": "group",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "secret | pii | network | custom | model（小模型认出的）"
+     },
+     {
+      "name": "key_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "API Key"
+     },
+     {
+      "name": "credential",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "上游凭证"
+    },
+    {
+     "name": "upstream_model",
+     "in": "query",
+     "required": false,
+     "schema": {
+      "type": "string"
+     },
+     "description": "上游模型"
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "开始时间（毫秒）"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "结束时间（毫秒）"
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "上一页的 next_cursor"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "条数"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/values": {
+   "get": {
+    "tags": [
+     "脱敏"
+    ],
+    "summary": "按值记录（最近出现新→旧）：类型、开头、长度、出现在几次请求里、首次 / 最近时间、最近一次的 Key / 上游；不存原值（只存 HMAC 摘要）",
+    "parameters": [
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "类型"
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "按开头搜索"
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "上一页的 next_cursor"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "条数"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/types": {
+   "get": {
+    "tags": [
+     "脱敏"
+    ],
+    "summary": "全部脱敏类型（内置 + 自定义）：分组、识别方式、名称 / 说明（中英）、样例、开关与动作；shape 表示能否选保留格式",
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/redact/preview": {
+   "post": {
+    "tags": [
+     "脱敏"
+    ],
+    "summary": "试一试：按当前（或给出的未保存）设置识别一段文字，返回分段（命中段带 format）、脱敏后与还原后的全文；不计数、不写入",
+    "description": "model = true 时也调用本地小模型（需小模型开着）；返回的 model 为 off | used | timeout | error。text 最长 100 KB。",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "example": {
+        "text": "my key is sk-live0123456789abcdefghijkl",
+        "model": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true
+        }
        }
       }
      }

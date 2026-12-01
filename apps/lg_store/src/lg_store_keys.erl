@@ -3,7 +3,9 @@
 %% 日志键 12 字节：<<(MAX - TsUs):64, Seq:32>>。时间戳取反后升序扫描即新→旧，便于分页。
 %% 日志 id 为日志键的十六进制（24 字符）。
 %% 索引键：<<Type:8, Len:8, Dim:Len/binary, LogKey:12/binary>>，Type 为 $k（key_id）/ $r（route）/ $u（user_id）/ $t（标签）/ $c（客户端）
-%% / $s（会话）/ $e（错误，Dim 为空：status ≥ 400 或 error 非空的日志）。
+%% / $s（会话）/ $e（错误，Dim 为空：status ≥ 400 或 error 非空的日志）/ $x（脱敏，Dim 为空：有脱敏命中的日志）。
+%% 脱敏按值记录（redact cask）：<<$v, Digest:32/binary>> → 记录；<<$a, (MAX - LastMs):64, Digest/binary>> → <<>>
+%% （按最近出现新→旧，与会话的最近活动键同一写法，用 recent_key/2）。
 %% 会话（sessions cask）：<<$s, Sid/binary>> → 会话汇总；<<$a, (MAX - LastMs):64, Sid/binary>> → <<>>（按最近活动新→旧）。
 %% 用量键：<<Hour:32, (term_to_binary(Dims))/binary>>，Hour 为 Unix 小时数；Dims 为
 %% {KeyId, UserId, Route, Credential, Model}，或标签行 {tag, Tag}、客户端行 {client, Client}。
@@ -18,7 +20,7 @@
          log_bounds/2, idx_key/3, idx_bounds/4, usage_key/2, usage_bounds/2, hour/1,
          usage_total_key/1, usage_cost_key/1, usage_kind_bounds/3, usage_meta_key/0,
          expiry_op/3, expiry_val/2, expiry_bounds/1,
-         session_key/1, recent_key/2, recent_bounds/2, recent_sid/1]).
+         session_key/1, recent_key/2, recent_bounds/2, recent_sid/1, value_key/1]).
 
 -define(MAX, 16#FFFFFFFFFFFFFFFF).
 
@@ -55,12 +57,12 @@ log_bounds(FromMs, ToMs) ->
          end,
     {Lo, Hi}.
 
--spec idx_key(k | r | u | t | c | s | e, binary(), binary()) -> binary().
+-spec idx_key(k | r | u | t | c | s | e | x, binary(), binary()) -> binary().
 idx_key(Type, Dim, LogKey) ->
     <<(type(Type)), (byte_size(Dim)):8, Dim/binary, LogKey/binary>>.
 
 %% @doc 某维度在时间区间内的索引键范围。
--spec idx_bounds(k | r | u | t | c | s | e, binary(), non_neg_integer(), non_neg_integer()) -> {binary(), binary()}.
+-spec idx_bounds(k | r | u | t | c | s | e | x, binary(), non_neg_integer(), non_neg_integer()) -> {binary(), binary()}.
 idx_bounds(Type, Dim, FromMs, ToMs) ->
     Prefix = <<(type(Type)), (byte_size(Dim)):8, Dim/binary>>,
     {Lo, Hi} = log_bounds(FromMs, ToMs),
@@ -121,7 +123,12 @@ type(u) -> $u;
 type(t) -> $t;
 type(c) -> $c;
 type(s) -> $s;
-type(e) -> $e.
+type(e) -> $e;
+type(x) -> $x.
+
+-spec value_key(binary()) -> binary().
+value_key(Digest) ->
+    <<$v, Digest/binary>>.
 
 -spec session_key(binary()) -> binary().
 session_key(Sid) ->

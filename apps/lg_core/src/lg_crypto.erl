@@ -3,6 +3,7 @@
 %% - 上游 Key：AES-256-GCM，密文格式 `v1:` ++ base64(IV:12 | Tag:16 | CipherText)
 %% - 网关 Key / 登录 token：SHA-256 十六进制哈希（高熵随机值，无需加盐）
 %% - 控制台密码：PBKDF2-HMAC-SHA256，`pbkdf2-sha256$Iter$Salt$Hash`（base64）
+%% - 值摘要：HMAC-SHA256，钥匙按用途从主密钥派生（mac/2；如脱敏按值记录只存摘要不存原值）
 %%
 %% 主密钥来源：环境变量 LITEGATE_ENCRYPTION_KEY（base64 编码的 32 字节）；
 %% 未设置时使用 `data_dir/secret.key`，不存在则生成（权限 0600）。
@@ -12,7 +13,7 @@
 -export([init/0,
          encrypt/1, decrypt/1,
          hash_token/1, random_token/1,
-         hash_password/1, verify_password/2]).
+         hash_password/1, verify_password/2, mac/2]).
 
 -define(KEY_PT, {?MODULE, master_key}).
 -define(AAD, <<"litegate">>).
@@ -89,6 +90,19 @@ pbkdf2(Password, Salt, Iter) ->
 
 master_key() ->
     persistent_term:get(?KEY_PT).
+
+%% @doc HMAC-SHA256(派生钥匙, Data)，派生钥匙 = HMAC-SHA256(主密钥, Purpose)：不同用途的摘要互不相通，
+%% 没有主密钥无法从摘要反查原值（短值也不能穷举）
+-spec mac(binary(), iodata()) -> binary().
+mac(Purpose, Data) ->
+    Sub = case persistent_term:get({?MODULE, subkey, Purpose}, undefined) of
+              undefined ->
+                  K = crypto:mac(hmac, sha256, master_key(), Purpose),
+                  persistent_term:put({?MODULE, subkey, Purpose}, K),
+                  K;
+              K -> K
+          end,
+    crypto:mac(hmac, sha256, Sub, Data).
 
 load_key() ->
     case os:getenv("LITEGATE_ENCRYPTION_KEY") of

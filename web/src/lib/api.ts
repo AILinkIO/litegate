@@ -355,6 +355,7 @@ export interface LogEntry {
   intent?: { answer: number; ms: number; reply?: string; error?: string; cached?: boolean }
   queued_ms?: number
   redacted?: number           // 脱敏替换的不同值个数
+  redaction?: RedactionInfo   // 脱敏按类型 / 来源计数（不含原值）
   new_turn?: boolean          // 本轮由用户输入开始（不是工具结果）
   context?: ContextBreakdown
   loop_detected?: boolean
@@ -662,4 +663,144 @@ export interface UnfitItem {
   feature: string
   message: string
   learned_at: number
+}
+
+// ---- 脱敏设置（脱敏中心，designs/D08）----
+
+export type RedactScope = 'off' | 'opt_in' | 'all'
+export type RedactAction = 'mask' | 'warn' | 'block'
+export type RedactGroup = 'secret' | 'pii' | 'network' | 'custom'
+export type CueValue = 'digits' | 'alnum' | 'word' | 'until_punct' | 'regex'
+export type RegexCheck = 'none' | 'luhn' | 'length'
+export type RedactFormat = 'placeholder' | 'shape'
+
+export interface RedactWord { text: string; type: string; ignore_case: boolean; whole_word: boolean }
+
+export interface RedactCustomType {
+  code: string
+  name: string
+  enabled: boolean
+  action: RedactAction
+  format: RedactFormat
+  regex: { pattern: string; group: number; check: RegexCheck; min: number; max: number }[]
+  cues: { words: string[]; value: CueValue; min: number; max: number; pattern: string | null } | null
+  words: { text: string; ignore_case: boolean; whole_word: boolean }[]
+  samples: string[]
+}
+
+export interface RedactConfig {
+  scope: RedactScope
+  record: boolean
+  groups: Record<RedactGroup, boolean>
+  types: Record<string, { enabled: boolean; action: RedactAction; format?: RedactFormat }>
+  model: { enabled: boolean; timeout_ms: number; on_fail: 'rules' | 'block' }
+  words: RedactWord[]
+  never: string[]
+  custom_types: RedactCustomType[]
+}
+
+/** 一个脱敏类型（内置或自定义）及其在当前设置下的状态 */
+export interface RedactType {
+  kind: string
+  group: RedactGroup
+  default: boolean
+  detector: 'rule' | 'cue' | 'heuristic' | 'model' | 'custom'
+  custom: boolean
+  name: { zh: string; en: string }
+  desc: { zh: string; en: string }
+  example: string
+  enabled: boolean
+  effective: boolean
+  action: RedactAction
+  format: RedactFormat
+  shape: boolean
+}
+
+export interface RedactConfigResponse {
+  config: RedactConfig
+  source: 'saved' | 'legacy'
+  types: RedactType[]
+  slm_enabled: boolean
+  max_custom_types: number
+}
+
+export interface RedactSegment {
+  text: string
+  kind?: string
+  source?: 'rule' | 'heuristic' | 'model' | 'custom'
+  action?: RedactAction
+  placeholder?: string | null
+  format?: RedactFormat
+}
+
+export interface RedactPreview {
+  segments: RedactSegment[]
+  masked: string
+  restored: string
+  model: 'off' | 'used' | 'timeout' | 'error'
+  stats: { types: Record<string, number>; sources: Record<string, number>; warned: Record<string, number>; blocked: Record<string, number>; shaped: Record<string, number>; fallback: number }
+}
+
+/** 请求日志里的脱敏记录：每类几处（遮掉的 / 只提醒的）、谁认出的、分组、本地小模型状态 */
+export interface RedactionInfo {
+  types: Record<string, number>
+  warned: Record<string, number>
+  sources: Record<string, number>
+  groups: Partial<Record<RedactGroup, number>>
+  ner: 'off' | 'ok' | 'timeout' | 'error'
+  shaped?: Record<string, number>
+  fallback?: number
+}
+
+export interface RedactRank { top: { id: string; total: number }[]; other: number }
+
+export interface RedactFlowLink { from: string; to: string; total: number }
+export interface RedactFlows {
+  to: 'credential' | 'model'
+  links: RedactFlowLink[]
+  other: { from: number; to: number }
+}
+
+export interface RedactSummary {
+  total: number
+  requests: number
+  warned: number
+  values: number
+  by_type: Record<string, number>
+  by_warned: Record<string, number>
+  by_source: Record<string, number>
+  by_day: { day: number; total: number; requests: number }[]
+  by_key: RedactRank
+  by_credential: RedactRank
+  flows: RedactFlows
+  from: number
+  to: number
+}
+
+export interface RedactRequest {
+  id: string
+  ts: number
+  status: number
+  key_id: string
+  route: string
+  model?: string
+  credential?: string
+  upstream_model?: string
+  client?: string
+  redacted?: number
+  redaction: RedactionInfo
+}
+
+export interface RedactValue {
+  id: string
+  kind: string
+  head: string
+  len: number
+  count: number
+  first_ts: number
+  last_ts: number
+  key_id?: string
+  credential?: string
+  route?: string
+  model?: string
 }

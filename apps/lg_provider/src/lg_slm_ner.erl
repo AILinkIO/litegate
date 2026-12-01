@@ -4,14 +4,14 @@
 %% 模型调用经 lg_slm:ner_chat/2 走 lg_http。并发上限 slm_concurrency 在启动时读（需重启），
 %% 应与 llama-server 的槽数（-np）一致。
 %%
-%% 时限 redact_ner_timeout_ms：到点还有没读完的消息 ⇒ {error, {timeout, 段数}}（没读完的在后台接着读、进缓存）；
-%% 模型调用出错（服务连不上、HTTP 错误）⇒ {error, 原因}。两种都由调用方按 redact_ner_on_fail 处理（lg_web_llm）。
+%% 时限（脱敏设置 model.timeout_ms）：到点还有没读完的消息 ⇒ {error, {timeout, 段数}}（没读完的在后台接着读、进缓存）；
+%% 模型调用出错（服务连不上、HTTP 错误）⇒ {error, 原因}。两种都由调用方按设置的失败处理（model.on_fail）处理（lg_web_llm）。
 %%
 %% 预热：识别进程起来后、以及 slm_url 第一次出现（或换了地址）时，向每个槽各发一段短文字，让系统提示与示例先进
 %% llama-server 的提示缓存（2B 冷启动的第一次识别约 3.3 s，之后约 1 s）。预热失败只记日志。
 -module(lg_slm_ner).
 
--export([start_link/0, active/0, entities/1, entities/2, time_phrase/1, warm_up/0]).
+-export([start_link/0, active/0, active/1, entities/1, entities/2, time_phrase/1, warm_up/0]).
 
 -define(MIN_CHARS, 3).
 
@@ -40,11 +40,18 @@ time_phrase(V) ->
                 "周[一二三四五六日末]|星期[一二三四五六日天]|礼拜[一二三四五六日天]|今年|明年|去年|本周|下周|上周|"
                 "[0-9一二三四五六七八九十两]+(?:点半?|时|分|号|日|月)|\\s)+$"/utf8>>, [unicode]) =/= nomatch.
 
-%% @doc 这次请求要不要做模型识别：小模型开着（slm_enabled，且配了地址）且运行参数 redact_ner 开着
+%% @doc 这次请求要不要做模型识别（按当前脱敏设置）
 -spec active() -> boolean().
 active() ->
-    lg_config:get(redact_ner) =:= true andalso lg_slm:enabled() andalso whereis(?MODULE) =/= undefined
-        andalso maybe_warm_up().
+    active(lg_redact_cfg:engine()).
+
+%% @doc 同 active/0，按给定的脱敏引擎：设置里的模型识别开着、人名 / 地址至少一类开着、
+%% 小模型开着（slm_enabled，且配了地址）
+-spec active(map()) -> boolean().
+active(#{model := #{enabled := true}, ner_kinds := [_ | _]}) ->
+    lg_slm:enabled() andalso whereis(?MODULE) =/= undefined andalso maybe_warm_up();
+active(_) ->
+    false.
 
 %% @doc 立即预热（后台进程里做，不阻塞调用方）
 -spec warm_up() -> ok.
@@ -76,7 +83,8 @@ maybe_warm_up() ->
 %% @doc 一批用户文字 ⇒ 认出的实体 [{Kind, Text}]（去重；Kind 为 <<"PERSON">> | <<"ADDRESS">>）
 -spec entities([binary()]) -> {ok, [{binary(), binary()}]} | {error, term()}.
 entities(Texts) ->
-    entities(Texts, lg_config:get(redact_ner_timeout_ms)).
+    #{model := #{timeout_ms := Ms}} = lg_redact_cfg:engine(),
+    entities(Texts, Ms).
 
 -spec entities([binary()], non_neg_integer()) ->
           {ok, [{binary(), binary()}]} | {error, {timeout, pos_integer()}} | {error, term()}.

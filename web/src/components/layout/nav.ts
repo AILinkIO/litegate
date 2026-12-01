@@ -13,6 +13,7 @@ import {
   Puzzle,
   Route,
   ScrollText,
+  ShieldCheck,
   Server,
   SlidersHorizontal,
   Users,
@@ -62,6 +63,7 @@ export const navGroups: NavGroup[] = [
       { title: tk('请求日志'), url: '/logs', icon: ScrollText },
       { title: tk('会话'), url: '/sessions', icon: Activity },
       { title: tk('用量'), url: '/usage', icon: ChartNoAxesCombined },
+      { title: tk('脱敏'), url: '/redact', icon: ShieldCheck, admin: true },
     ],
   },
   {
