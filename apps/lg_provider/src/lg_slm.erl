@@ -14,7 +14,8 @@
 
 -export([enabled/0, classify/3, classify/4, ner_chat/2, labels/1, prompt/2, parse/3]).
 
--define(MAX_TEXT, 2000).      %% 意图判断最多看用户消息的前 2000 个字符
+-define(MAX_TEXT, 600).       %% 意图判断最多看用户消息的前 600 个字符：CPU prefill 约 8ms/字，
+                              %% 600 字 ≈ 5s，刚好在 slm_timeout_ms 内；脱敏识别不受它影响（见 ner_chat）
 -define(MAX_INTENTS, 25).     %% 意图用 A..Y，再多一个字母给「以上都不是」
 
 %% @doc 小模型可用吗：开关 slm_enabled 开着且配了地址

@@ -12,13 +12,13 @@
 
 services:
   litegate:
-    image: litegate:${LITEGATE_IMAGE_TAG:-1.5.0}
+    image: litegate:${LITEGATE_IMAGE_TAG:-1.5.1}
     container_name: litegate
     build:
       context: .
       args:
         GIT_SHA: ${GIT_SHA:-dev}
-        APP_VERSION: ${LITEGATE_IMAGE_TAG:-1.5.0}
+        APP_VERSION: ${LITEGATE_IMAGE_TAG:-1.5.1}
     user: "${LITEGATE_UID:-1000}:${LITEGATE_GID:-1000}"
     restart: unless-stopped
     # 优雅关停：排空在途请求（shutdown_drain_ms 默认 20s）+ 关闭监听 + bitcask 最终 flush，默认 10s 不够
@@ -59,8 +59,8 @@ services:
     environment:
       SLM_MODEL: /models/${SLM_MODEL_FILE:-Qwen3.5-2B-Q4_K_M.gguf}   # 0.8B：SLM_MODEL_FILE=Qwen3.5-0.8B-Q4_K_M.gguf
       SLM_THREADS: ${SLM_THREADS:-4}
-      SLM_PARALLEL: ${SLM_PARALLEL:-2}   # 与 litegate 的 slm_concurrency 一致
-      SLM_CTX: ${SLM_CTX:-8192}
+      SLM_PARALLEL: ${SLM_PARALLEL:-4}   # ≥ slm_concurrency（NER 槽）+ 意图分类槽；线程池整个服务共用，加槽不摊薄单次速度
+      SLM_CTX: ${SLM_CTX:-16384}         # 总上下文 = 槽数 × 每槽 4096
 
   # 本地 Laya（可选，ggmlc 的 laya serve，见 decision/laya/）：路由判断方式「本地 Laya」（intent_engine = laya）用。
   #   模型 laya_multilingual_q8_0.gguf 放到 LAYA_MODEL_DIR（缺省 /home/david/apps/laya）
