@@ -5,6 +5,24 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.4.0 — 2026-12-01
+
+### 新增
+
+- **本地小模型**：新增 llama.cpp 的 `llama-server` 部署（`decision/slm/`、compose 的 `slm` profile、
+  `decision/slm/download-model.sh` 下载并校验模型），运行参数 `slm_url` 等。缺省模型 **Qwen3.5-2B**（0.8B 可选：
+  意图判断 24 题 23 对 vs 18 对、识别查全 7/10 vs 3/10，见 designs/D07）。
+  - 路由判断方式新增「本地小模型」（`intent_engine = slm`）：一道单选题一次前向，读 logprobs 得概率，
+    失败或超时改问后备判断路由。Laya 保留不变。
+  - **脱敏识别人名 / 地址**：配了小模型时，开了脱敏的 Key / 路由会先让小模型从用户消息里摘出人名与具体地址，
+    在整个请求里换成 `[[LG_PERSON_N]]` / `[[LG_ADDRESS_N]]`，回复中还原（运行参数 `redact_ner`、
+    `redact_ner_timeout_ms`，缺省 3000）。识别超时或出错时按新开关 `redact_ner_on_fail`：`rules`（缺省）只按规则脱敏放行，
+    `block` 拦下请求（503 + `Retry-After`，识别在后台继续，客户端重试时通常已就绪）。识别进程启动 / 配上地址时先预热。
+    Laya 不支持脱敏，没有小模型时只有规则脱敏。
+  - 识别内核来自 beamai_extra 的 `beamai_privacy`（作为依赖引入）。
+- 指标 `litegate_redact_ner_total{result=found|none|timeout|error, action=pass|rules|blocked}`；告警事件 `redact_ner_failed`
+  （1 分钟内识别失败次数达到阈值，缺省 3）。
+
 ## 1.3.2 — 2026-11-26
 
 ### 新增

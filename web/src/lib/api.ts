@@ -181,7 +181,7 @@ export interface RouteRule {
 
 /** 意图判断方式：llm 由 classifier 路由判断；laya 由本地 Laya 服务判断；systemone 由决策模型路由
  * （decision_route，如百炼 decision-model-preview）判断。后两者以 classifier 为失败时的后备 */
-export type IntentEngine = 'llm' | 'laya' | 'systemone'
+export type IntentEngine = 'llm' | 'laya' | 'slm' | 'systemone'
 
 /** 决策模型问法：choice 一道单选题（含「以上都不是」，默认）；noul 每条意图一道是非题 */
 export type DecisionStyle = 'noul' | 'choice'
@@ -520,7 +520,7 @@ export interface HealthStatus {
 }
 
 export type ChannelType = 'webhook' | 'feishu' | 'dingtalk' | 'wecom'
-export type AlertEvent = 'budget' | 'upstream_down' | 'plan_quota' | 'catalog_sync_failed' | 'balance_low'
+export type AlertEvent = 'budget' | 'upstream_down' | 'plan_quota' | 'catalog_sync_failed' | 'balance_low' | 'redact_ner_failed'
 
 export interface AlertChannel {
   id: string

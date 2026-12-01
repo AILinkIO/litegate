@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "LiteGate API",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "LiteGate LLM gateway: /v1/* are gateway endpoints (gateway API key); /api/* are console management endpoints (console session; no authentication when login is disabled)."
  },
  "tags": [
@@ -2645,7 +2645,7 @@
      "Alerts"
     ],
     "summary": "Create a rule",
-    "description": "event: budget (threshold %, default 80), plan_quota (threshold %, default 90), upstream_down (consecutive failures, default 3), catalog_sync_failed.",
+    "description": "event: budget (threshold %, default 80), plan_quota (threshold %, default 90), upstream_down (consecutive failures, default 3), catalog_sync_failed, redact_ner_failed (redaction detection failures within 1 minute, default 3).",
     "requestBody": {
      "required": true,
      "content": {

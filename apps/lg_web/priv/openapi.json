@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "LiteGate API",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "LiteGate LLM 网关：/v1/* 为网关接口（网关 API Key），/api/* 为控制台管理接口（控制台会话；未开启登录时无需鉴权）。"
  },
  "tags": [
@@ -2645,7 +2645,7 @@
      "告警"
     ],
     "summary": "创建规则",
-    "description": "event：budget（阈值 %，默认 80）、plan_quota（阈值 %，默认 90）、upstream_down（连续失败次数，默认 3）、catalog_sync_failed。",
+    "description": "event：budget（阈值 %，默认 80）、plan_quota（阈值 %，默认 90）、upstream_down（连续失败次数，默认 3）、catalog_sync_failed、redact_ner_failed（1 分钟内脱敏识别失败次数，默认 3）。",
     "requestBody": {
      "required": true,
      "content": {

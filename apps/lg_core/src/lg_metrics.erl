@@ -44,6 +44,8 @@ defs() ->
           {gauge, <<"Streaming responses in progress">>, #{}},
       litegate_redactions_total =>
           {counter, <<"Secret values replaced with placeholders before forwarding upstream">>, #{}},
+      litegate_redact_ner_total =>
+          {counter, <<"Small-model PII detection for redaction by result (found, none, timeout, error) and action (pass, rules, blocked)">>, #{}},
       litegate_otlp_exported_total =>
           {counter, <<"Spans exported over OTLP">>, #{}},
       litegate_otlp_dropped_total =>

@@ -70,6 +70,13 @@ defaults() ->
       %% 中间件插件目录（*.beam 与 */ebin/*.beam），空为 <data_dir>/plugins
       middleware_plugin_dir => <<>>,
       redact_pii => <<>>,
+      %% 脱敏的模型识别：配了 slm_url 时由本地小模型从用户消息里认出人名 / 具体地址（Key / 路由选项 redact 开启时生效），
+      %% 认出的值在整个请求里都换成 [[LG_PERSON_N]] / [[LG_ADDRESS_N]]。
+      %% 识别超时（redact_ner_timeout_ms）或出错时按 redact_ner_on_fail：rules = 这一次只按规则脱敏、照常发出；
+      %% block = 拦下请求（503 + Retry-After）。两种情况下没读完的都在后台接着读，客户端重试 / 下一轮时补上
+      redact_ner => true,
+      redact_ner_timeout_ms => 3000,   %% 2B 首次识别约 3.3 s（之后 0.4–1.2 s），见 designs/D07
+      redact_ner_on_fail => <<"rules">>,
       %% 规则路由：意图判断超时；时段条件（hours）使用的时区偏移（分钟，默认 UTC+8）
       intent_timeout_ms => 8000,
       %% 本地意图判断（路由选项 intent_engine = laya）：Laya 服务地址（空为不可用）、命中所需最低概率、超时
@@ -78,6 +85,13 @@ defaults() ->
       laya_url => <<>>,
       laya_min_prob => 0.7,
       laya_timeout_ms => 2000,
+      %% 本地小模型（llama.cpp 的 llama-server，如 Qwen3.5-0.8B；部署见 decision/slm/）：意图判断（intent_engine = slm）
+      %% 与脱敏识别共用。地址为空时不可用；slm_model 为空时不指定模型名（llama-server 只加载了一个模型）
+      slm_url => <<>>,
+      slm_model => <<>>,
+      slm_min_prob => 0.6,           %% 按缺省的 2B 定（真机 24 题：0.6 时 23 / 24）；用 0.8B 时调到 0.4，见 designs/D07
+      slm_timeout_ms => 3000,
+      slm_concurrency => 2,          %% 同时在途的脱敏识别请求数，与 llama-server 的 -np 一致（需重启）
       %% 决策模型意图判断（路由选项 intent_engine = systemone，如百炼 decision-model-preview）：命中所需最低概率、超时
       decision_min_prob => 0.7,
       decision_timeout_ms => 3000,
@@ -134,7 +148,7 @@ defaults() ->
 restart_keys() ->
     [data_dir, http_port, http_bind, max_body_bytes, http_max_connections,
      tls_enabled, tls_port,
-     tls_cert_file, tls_key_file].
+     tls_cert_file, tls_key_file, slm_concurrency].
 
 %% 两级缓存：persistent_term 缓存 defaults（避免每次重建 ~60 项 map）+ ETS 缓存上两层的解析结果
 %% （避免 mnesia dirty_read 与 os:getenv）。缓存条目为 {Key, {value, V}}（运行参数 / 环境变量层命中）

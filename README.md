@@ -89,6 +89,13 @@ docker compose up -d
 docker compose logs -f
 ```
 
+可选的本地小模型（意图判断与脱敏识别人名 / 地址，见[配置 · 本地模型](docs/configuration.md#本地模型laya-与小模型)）：
+
+```sh
+decision/slm/download-model.sh /home/david/apps/slm
+docker compose --profile slm up -d      # 然后把运行参数 slm_url 设为 http://slm:4002
+```
+
 容器内监听 `0.0.0.0`，因此必须开启控制台登录：`LITEGATE_CONSOLE_AUTH=true`，
 首次启动用 `LITEGATE_ADMIN_PASSWORD` 创建 admin。非回环绑定且未开启登录时网关拒绝启动，
 除非显式设置 `LITEGATE_ALLOW_INSECURE_BIND=true` 接受风险（仅限受信任的隔离网络）。

@@ -14,7 +14,7 @@ route_spec() ->
       <<"strategy">> => {strategy, {custom, fun lg_strategy:valid/1}},
       <<"rules">> => {rules, {custom, fun lg_rules:valid_rules/1}},
       <<"classifier">> => {classifier, {custom, fun lg_rules:valid_classifier/1}},
-      <<"intent_engine">> => {intent_engine, {custom, fun(V) -> lists:member(V, [<<"llm">>, <<"laya">>, <<"systemone">>]) end}},
+      <<"intent_engine">> => {intent_engine, {custom, fun(V) -> lists:member(V, [<<"llm">>, <<"laya">>, <<"slm">>, <<"systemone">>]) end}},
       %% intent_engine = systemone：决策模型（System One）路由与问法（choice 一道单选题，默认 / noul 每条意图一道是非题）
       <<"decision_route">> => {decision_route, {custom, fun lg_rules:valid_classifier/1}},
       <<"decision_style">> => {decision_style, {custom, fun(V) -> V =:= <<"noul">> orelse V =:= <<"choice">> end}},

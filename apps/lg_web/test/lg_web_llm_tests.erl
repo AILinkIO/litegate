@@ -54,11 +54,13 @@ web_test_() ->
               ?_test(patience_retry(Ctx)),
               ?_test(loop_guard(Ctx)),
               ?_test(redaction(Ctx)),
+              ?_test(redaction_ner(Ctx)),
               ?_test(sessions_view(Ctx)),
               ?_test(images(Ctx)),
               ?_test(speech(Ctx)),
               ?_test(systemone(Ctx)),
               ?_test(systemone_intent(Ctx)),
+              ?_test(slm_intent(Ctx)),
               ?_test(count_tokens(Ctx)),
               ?_test(client_disconnect_recorded(Ctx))]
      end}.
@@ -1323,6 +1325,45 @@ redaction(#{key := K} = Ctx) ->
     ?assertEqual(<<"got ", Secret/binary>>, Reply2),
     ok = lg_api_keys:delete(KrId).
 
+%% 小模型识别（lg_slm_ner 打桩）：认出的人名在发往上游前遮成 [[LG_PERSON_N]]、回复中还原；识别出错 ⇒ 503 且不发上游
+redaction_ner(#{key := K} = Ctx) ->
+    Name = <<"王建国"/utf8>>,
+    Ask = (chat(<<"gpt">>))#{<<"messages">> => [#{<<"role">> => <<"user">>, <<"content">> => <<"请联系"/utf8, Name/binary>>}]},
+    Upstream = fun() -> [#{<<"content">> := C}] = maps:get(<<"messages">>, lists:last([B || #{body := B} <- lg_mock_upstream:requests()])), C end,
+    {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"redact">> => true}}),
+    meck:new(lg_slm_ner, [passthrough]),
+    try
+        meck:expect(lg_slm_ner, active, fun() -> true end),
+        meck:expect(lg_slm_ner, entities, fun([T]) -> {match, _} = re:run(T, Name), {ok, [{<<"PERSON">>, Name}]} end),
+        reset_upstream(),
+        lg_mock_upstream:expect({json, 200, #{}, completion(<<"已联系[[LG_PERSON_1]]"/utf8>>)}),
+        {200, _, B} = post(Ctx, <<"/v1/chat/completions">>, K, Ask),
+        ?assertEqual(<<"请联系[[LG_PERSON_1]]"/utf8>>, Upstream()),
+        #{<<"choices">> := [#{<<"message">> := #{<<"content">> := Reply}}]} = json:decode(B),
+        ?assertEqual(<<"已联系"/utf8, Name/binary>>, Reply),
+        %% 识别失败 × 开关：缺省 rules ⇒ 照常发出、只按规则（名字没遮）；block ⇒ 503 + Retry-After、不发上游
+        Fails = [{error, {error, <<"econnrefused">>}}, {timeout, {error, {timeout, 1}}}],
+        [begin
+             meck:expect(lg_slm_ner, entities, fun(_) -> Res end),
+             ok = lg_config:unset(redact_ner_on_fail),
+             reset_upstream(),
+             lg_mock_upstream:expect({json, 200, #{}, completion(<<"ok">>)}),
+             {200, _, _} = post(Ctx, <<"/v1/chat/completions">>, K, Ask),
+             ?assertEqual(<<"请联系"/utf8, Name/binary>>, Upstream()),
+             ok = lg_config:set(redact_ner_on_fail, <<"block">>),
+             reset_upstream(),
+             {503, H2, B2} = post(Ctx, <<"/v1/chat/completions">>, K, Ask),
+             ?assertMatch({_, _}, binary:match(B2, <<"Redaction not ready">>)),
+             ?assertMatch({_, _}, binary:match(B2, atom_to_binary(Kind))),
+             ?assertEqual(<<"3">>, proplists:get_value(<<"retry-after">>, H2)),
+             ?assertEqual([], lg_mock_upstream:requests())
+         end || {Kind, Res} <- Fails]
+    after
+        ok = lg_config:unset(redact_ner_on_fail),
+        meck:unload(lg_slm_ner),
+        {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"redact">> => null}})
+    end.
+
 %% 会话视图：同一会话标识的请求聚合；日志带提示词构成
 sessions_view(#{key := K} = Ctx) ->
     Sid = <<"sess-view-1">>,
@@ -1442,6 +1483,39 @@ systemone(#{key := K, c1 := C1, c2 := C2} = Ctx) ->
     lg_cooldown:clear().
 
 %% 意图判断用决策模型（intent_engine = systemone）：noul / choice 两种问法；出错改问后备判断路由
+%% 本地小模型判断（intent_engine = slm）：模拟上游充当 llama-server，一道单选题 + logprobs
+slm_intent(#{key := K, c1 := C1, c2 := C2} = Ctx) ->
+    reset_upstream(),
+    lg_affinity:clear(),
+    {ok, #lg_credential{base_url = Base}} = lg_credentials:get(C1),
+    ok = lg_config:set(slm_url, binary:part(Base, 0, byte_size(Base) - 3)),   %% 去掉 /v1
+    T = fun(C, M) -> #{<<"credential">> => C, <<"upstream_model">> => M} end,
+    {ok, _} = lg_routes:create(#{<<"name">> => <<"m-pretty">>, <<"targets">> => [T(C2, <<"pretty-up">>)]}),
+    {ok, _} = lg_routes:create(#{<<"name">> => <<"m-read">>, <<"targets">> => [T(C2, <<"read-up">>)]}),
+    Rules = [#{<<"when">> => #{<<"intent">> => <<"美化：改进界面样式"/utf8>>}, <<"use">> => <<"m-pretty">>},
+             #{<<"when">> => #{<<"intent">> => <<"读取文件：只读不修改"/utf8>>}, <<"use">> => <<"m-read">>}],
+    %% 选 slm 时后备判断路由可以不配
+    {ok, _} = lg_routes:create(#{<<"name">> => <<"m-main">>, <<"targets">> => [T(C1, <<"main-up">>)],
+                                 <<"options">> => #{<<"rules">> => Rules, <<"intent_engine">> => <<"slm">>}}),
+    Top = [#{<<"token">> => <<"B">>, <<"logprob">> => math:log(0.9)}, #{<<"token">> => <<"A">>, <<"logprob">> => math:log(0.05)}],
+    try
+        lg_mock_upstream:expect({json, 200, #{}, #{<<"choices">> => [#{<<"message">> => #{<<"content">> => <<"B">>},
+                                                                       <<"logprobs">> => #{<<"content">> => [#{<<"token">> => <<"B">>, <<"logprob">> => -0.1,
+                                                                                                                <<"top_logprobs">> => Top}]}}]}}),
+        lg_mock_upstream:expect({json, 200, #{}, completion(<<"read">>)}),
+        {200, H, _} = post(Ctx, <<"/v1/chat/completions">>, K,
+                           #{<<"model">> => <<"m-main">>, <<"messages">> => [#{<<"role">> => <<"user">>, <<"content">> => <<"看看 main.go"/utf8>>}]}),
+        [#{path := <<"/v1/chat/completions">>, body := Judge}, #{body := #{<<"model">> := <<"read-up">>}}] = lg_mock_upstream:requests(),
+        ?assertMatch(#{<<"max_tokens">> := 1, <<"logprobs">> := true,
+                       <<"chat_template_kwargs">> := #{<<"enable_thinking">> := false}}, Judge),
+        ?assertMatch(#{rule := 2, routed_to := <<"m-read">>,
+                       intent := #{answer := 2, classifier := <<"slm">>, reply := <<"i2 0.95", _/binary>>}},
+                     wait_log(proplists:get_value(<<"x-request-id">>, H)))
+    after
+        ok = lg_config:unset(slm_url),
+        [ok = lg_routes:delete(R) || R <- [<<"m-main">>, <<"m-pretty">>, <<"m-read">>]]
+    end.
+
 systemone_intent(#{key := K, c1 := C1, c2 := C2} = Ctx) ->
     reset_upstream(),
     lg_affinity:clear(),

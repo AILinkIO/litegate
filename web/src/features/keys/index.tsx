@@ -230,7 +230,7 @@ function KeyDialog({ apiKey, isAdmin, authEnabled, users, routes, onClose, onSav
               <Input type='datetime-local' value={expires} onChange={(e) => setExpires(e.target.value)} />
             </Field>
           </div>
-          <CheckRow checked={redact} onChange={setRedact} label={t('敏感信息脱敏')} hint={t('该 Key 的请求中密钥类内容换成占位符再发往上游，回复中还原')} />
+          <CheckRow checked={redact} onChange={setRedact} label={t('敏感信息脱敏')} hint={t('该 Key 的请求中密钥类内容换成占位符再发往上游，回复中还原；配了本地小模型（slm_url）时还会识别人名 / 地址')} />
           {isAdmin && (
             <>
               <div className='border-t pt-4'>

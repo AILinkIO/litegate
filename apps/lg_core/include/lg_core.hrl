@@ -173,7 +173,7 @@
 }).
 
 -type lg_alert_event() :: budget | upstream_down | plan_quota | catalog_sync_failed | balance_low
-                          | login_brute_force.
+                          | login_brute_force | redact_ner_failed.
 
 -record(lg_alert_rule, {
     id           :: binary(),

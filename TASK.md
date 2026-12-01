@@ -110,6 +110,12 @@
 |---|---|---|---|---|
 | [T34](tasks/T34-codex-context-outputs.md) | 兼容 Codex 无 call_id 的内部上下文输出（goal 会话持续 400） | 待评审 | — | 2 小时 |
 
+## 本地小模型（2026-12-01，设计：[D07](designs/D07-local-small-model.md)）
+
+| ID | 任务 | 状态 | 依赖 | 预估 |
+|---|---|---|---|---|
+| [T35](tasks/T35-local-small-model.md) | 本地小模型（llama-server + Qwen3.5，2B 缺省）：意图判断 intent_engine = slm、脱敏识别人名 / 地址、超时 / 失败开关、Docker 部署；Laya 保留 | 待评审 | beamai_extra v2.4.1 | 2 天 |
+
 ## 通用完成标准（所有任务）
 
 - `rebar3 eunit`、`rebar3 xref`、`rebar3 dialyzer` 全绿；涉及前端时 `npm test` 全绿；

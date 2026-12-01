@@ -49,6 +49,68 @@
 监听器空闲超时固定为 `upstream_timeout_ms + 60s`（发送数据也会重置计时），不单独配置：HTTP/1.1 请求之间的
 keep-alive 空闲由 cowboy 的 `request_timeout`（5s）管理，HTTP/2 的空闲计时是整条连接级别的，必须高于上游超时。
 
+## 本地模型：Laya 与小模型
+
+两种本地模型都是可选的独立服务，不打进网关镜像：
+
+| | Laya（`decision/laya/`） | 本地小模型（`decision/slm/`） |
+|---|---|---|
+| 服务 | ggmlc 的 `laya serve`（TypeSafe System One 接口） | llama.cpp 的 `llama-server`（OpenAI 兼容接口），缺省 Qwen3.5-2B，可换 0.8B |
+| 意图判断 | 路由判断方式「本地 Laya」（`intent_engine = laya`） | 路由判断方式「本地小模型」（`intent_engine = slm`） |
+| 脱敏 | ⛔ 不支持：只回答分类题与是非题，给不出人名 / 地址在哪 | ✅ 从用户消息里识别人名、具体地址 |
+| 地址参数 | `laya_url` | `slm_url` |
+
+可以按需组合：
+
+- **只用规则脱敏**：两个都不配。开了脱敏（Key 或路由选项 `redact`）时只按规则遮密钥类内容与 `redact_pii` 选的个人信息。
+- **Laya 判断意图 + 小模型脱敏**：两个都配；路由选「本地 Laya」，脱敏由小模型补上人名 / 地址。
+- **只用小模型**：只配 `slm_url`；路由选「本地小模型」，同一个服务既判断意图又做脱敏识别。
+
+没有小模型时不能用模型脱敏（Laya 做不了），规则脱敏照常。
+
+### 小模型参数
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `slm_url` | 空 | llama-server 地址，如 compose 里的 `http://slm:4002`；空为不可用 |
+| `slm_model` | 空 | 请求里带的模型名；只加载一个模型时留空 |
+| `slm_min_prob` | `0.6` | 意图判断命中所需的最低概率（按 2B 定；用 0.8B 时调到 0.4，最好按自己的数据再标定） |
+| `slm_timeout_ms` | `3000` | 意图判断超时，超时改问后备判断路由 |
+| `slm_concurrency` | `2` | 同时在途的脱敏识别请求数，与 llama-server 的 `-np`（容器的 `SLM_PARALLEL`）一致（需重启） |
+| `redact_ner` | `true` | 配了 `slm_url` 时脱敏用小模型识别人名 / 地址 |
+| `redact_ner_timeout_ms` | `3000` | 小模型识别最多等多久（2B 首次约 3.3 s，之后约 0.4–1.2 s） |
+| `redact_ner_on_fail` | `rules` | 识别超时或出错时：`rules` 只按规则继续，`block` 拦下请求 |
+
+意图判断是一道单选题、一次前向：选项用单字母，读第一个 token 的概率分布（`logprobs`），不让模型生成文字。
+
+脱敏识别只读**用户写的文字**（role = user 的消息；系统提示、工具结果、助手回合不送），认出的值在整个请求里都换成
+`[[LG_PERSON_N]]` / `[[LG_ADDRESS_N]]`（规则命中仍是 `[[LG_SECRET_N]]`），回复写给客户端前换回原值。
+按正文哈希缓存，客户端每轮重发的历史消息只读一次。
+
+识别**超时**（到 `redact_ner_timeout_ms` 还有消息没读完）或**出错**（服务连不上、HTTP 错误）时，按开关 `redact_ner_on_fail`：
+
+- `rules`（缺省）：这一次只按规则脱敏，请求照常发出；记一行警告、计入 `litegate_redact_ner_total{action="rules"}`。
+- `block`：拦下请求，返回 503 和 `Retry-After`（秒数 = 识别时限向上取整），不发上游、不计费。
+
+两种情况下没读完的消息都在后台继续读、进缓存：`rules` 下客户端下一轮重发历史时补上；`block` 下客户端按 `Retry-After`
+重试时通常已经就绪（OpenAI / Anthropic 的 SDK 对 503 默认会自动重试）。服务坏了时 `block` 会拦下所有开了脱敏的请求，
+所以只在小模型服务确实在跑时才设 `slm_url`；`rules` 下服务坏了是静默降级，建议配一条「脱敏识别失败」告警（告警事件
+`redact_ner_failed`，1 分钟内失败次数达到阈值时通知，缺省 3 次）。
+
+识别进程起来后、以及 `slm_url` 第一次配上（或换了地址）时会先预热：向每个槽发一段短文字，让提示词先进 llama-server 的缓存。
+
+部署：
+
+```sh
+decision/slm/download-model.sh /home/david/apps/slm          # 下载 Qwen3.5-2B 并校验（加参数 0.8b 下载 0.8B）
+docker compose --profile slm up -d                           # 起 litegate-slm（首次编译 llama.cpp）
+# 控制台运行参数 slm_url = http://slm:4002（或 deploy/litegate.env 里 LITEGATE_SLM_URL）
+```
+
+不用 compose 时见 `decision/slm/Dockerfile` 头部的 `docker run` 写法。模型目录、线程数、槽数用 compose 的
+`SLM_MODEL_DIR`、`SLM_MODEL_FILE`、`SLM_THREADS`、`SLM_PARALLEL` 调整。换 0.8B：`SLM_MODEL_FILE=Qwen3.5-0.8B-Q4_K_M.gguf`，
+并把 `slm_min_prob` 调到 0.4（0.8B 不太会选「以上都不是」、识别查全低，见 `designs/D07-local-small-model.md`）。
+
 ## 安全
 
 - 默认只绑定 loopback，适合本机使用。

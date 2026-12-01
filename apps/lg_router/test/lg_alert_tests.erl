@@ -24,6 +24,7 @@ alert_test_() ->
               ?_test(plan_quota(Port)),
               ?_test(catalog(Port)),
               ?_test(login_brute_force(Port)),
+              ?_test(redact_ner_failed(Port)),
               ?_test(test_channel(Port)),
               ?_test(rules_cache(Port)),
               ?_test(upstream_flap(Port)),
@@ -89,6 +90,24 @@ login_brute_force(Port) ->
                    <<"data">> := #{<<"username">> := <<"admin">>, <<"peer">> := <<"192.0.2.24">>,
                                    <<"failures">> := 3}}, B),
     ok = lg_login_guard:reset(),
+    reset().
+
+%% 1 分钟内失败次数达到阈值才告警；静默期内不重复
+redact_ner_failed(Port) ->
+    reset(),
+    Ch = channel(Port),
+    rule(<<"redact_ner_failed">>, 3, Ch),
+    expect(1),
+    [ok = lg_alert:redact_ner_failed(timeout, rules) || _ <- lists:seq(1, 2)],
+    ok = lg_alert:flush(),
+    ?assertEqual([], lg_mock_upstream:requests()),
+    ok = lg_alert:redact_ner_failed(error, blocked),
+    [B] = hooks(1),
+    ?assertMatch(#{<<"event">> := <<"redact_ner_failed">>, <<"level">> := <<"warning">>,
+                   <<"data">> := #{<<"failures">> := 3, <<"kind">> := <<"error">>, <<"action">> := <<"blocked">>}}, B),
+    ok = lg_alert:redact_ner_failed(error, blocked),
+    ok = lg_alert:flush(),
+    ?assertEqual(1, length(lg_mock_upstream:requests())),
     reset().
 
 upstream_down(Port) ->
@@ -165,7 +184,9 @@ copy_test() ->
              {balance_low, [<<"DS">>, <<"1.00 CNY">>, 10]},
              {balance_recovered, [<<"DS">>, <<"20.00 CNY">>]},
              {login_brute_force, [<<"192.0.2.1">>, <<"admin">>, 5]},
-             {catalog_sync_failed, []}],
+             {catalog_sync_failed, []},
+             {redact_ner_failed, [3, timeout, rules]},
+             {redact_ner_failed, [1, error, blocked]}],
     [begin
          {ZT, ZX} = lg_alert:copy(zh, E, A),
          {ET, EX} = lg_alert:copy(en, E, A),

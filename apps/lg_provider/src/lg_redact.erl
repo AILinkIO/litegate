@@ -5,16 +5,21 @@
 %%             LiteGate 网关 Key（lgk-…）、JWT、PEM 私钥
 %%   自定义规则：运行参数 redact_rules（JSON 数组 [{"name", "pattern"}]，pattern 为正则）
 %%   个人信息（默认关闭）：运行参数 redact_pii 逗号分隔，可选 id_card（中国居民身份证）、bank_card（Luhn 校验通过的 16–19 位卡号）、phone（中国大陆手机号）
-%% 占位符 [[LG_SECRET_N]]，同一请求内同一个值用同一个占位符。
+%%   人名 / 具体地址（配了本地小模型 slm_url 且 redact_ner 开着时）：小模型从用户消息里摘出（lg_slm_ner），
+%%             摘出的值作为字面规则在整个请求体里都遮（历史、工具结果、系统提示里出现的同一个名字一并换掉）
+%% 占位符带类型：规则命中为 [[LG_SECRET_N]]，人名 [[LG_PERSON_N]]，地址 [[LG_ADDRESS_N]]（类型名让上游模型知道这是什么）；
+%% 同一请求内同一个值用同一个占位符，编号在各类型间共用。
 %% 不改动：上游签名过的内容（Anthropic thinking / redacted_thinking 块、Responses 的 encrypted_content）与 data: 开头的内联文件。
 %% 思考块的文字也不还原：思考块带签名，客户端下一轮原样发回时必须与上游生成的一致，所以客户端看到的思考里保留占位符。
 %% 工具调用参数（arguments、partial_json）本身是 JSON 文本，还原时按 JSON 字符串转义原值。
 -module(lg_redact).
 
--export([scan/1, scan/2, restore/2, restore/3, restore_json/2, rules/0, validate/2]).
+-export([scan/1, scan/2, restore/2, restore/3, restore_json/2, rules/0, validate/2,
+         entity_rules/1, user_texts/2, placeholder_start/0]).
 -export([stream_new/2, stream_frames/2, stream_finish/1]).
 
--define(PREFIX, <<"[[LG_SECRET_">>).
+-define(PH_START, <<"[[LG_">>).       %% 所有占位符的公共开头：[[LG_<KIND>_<N>]]
+-define(SECRET, <<"SECRET">>).
 -define(SKIP_KEYS, [<<"signature">>, <<"encrypted_content">>, <<"data">>]).
 
 -type mapping() :: #{binary() => binary()}.   %% 占位符 → 原值
@@ -25,7 +30,8 @@
 %%====================================================================
 
 %% @doc 生效的规则：[{名称, 编译后的正则, 校验函数 | undefined}]，按运行参数缓存。
--spec rules() -> [{binary(), re:mp(), fun((binary()) -> boolean()) | undefined}].
+%% 规则命中的占位符类型都是 SECRET；模型认出的实体另由 entity_rules/1 生成字面规则。
+-spec rules() -> [{binary(), re:mp() | {literal, binary:cp(), binary()}, fun((binary()) -> boolean()) | undefined}].
 rules() ->
     Key = {catch lg_config:get(redact_rules), catch lg_config:get(redact_pii)},
     case persistent_term:get({?MODULE, rules}, undefined) of
@@ -88,6 +94,8 @@ validate(redact_pii, B) when is_binary(B) ->
         [] -> ok;
         [X | _] -> {error, <<"Unknown PII category: ", X/binary, " (id_card, bank_card, phone)">>}
     end;
+validate(redact_ner_on_fail, V) when V =:= <<"rules">>; V =:= <<"block">> -> ok;
+validate(redact_ner_on_fail, _) -> {error, <<"redact_ner_on_fail must be rules or block">>};
 validate(_, _) -> ok.
 
 valid_rule(#{<<"name">> := N, <<"pattern">> := P}) when is_binary(N), N =/= <<>>, is_binary(P), P =/= <<>> ->
@@ -108,6 +116,42 @@ luhn(Digits) ->
 %%====================================================================
 %% 脱敏
 %%====================================================================
+
+%% @doc 模型认出的实体 [{Kind, 原文}] ⇒ 字面规则（每种类型一条，多模式匹配）。
+%% 少于 2 个字符的丢掉（太容易误伤别的词）。
+-spec entity_rules([{binary(), binary()}]) -> list().
+entity_rules(Entities) ->
+    ByKind = lists:foldl(fun({K, T}, Acc) when is_binary(K), is_binary(T) ->
+                                 case string:length(T) >= 2 of
+                                     true -> maps:update_with(K, fun(L) -> [T | L] end, [T], Acc);
+                                     false -> Acc
+                                 end;
+                            (_, Acc) -> Acc
+                         end, #{}, Entities),
+    [{K, {literal, binary:compile_pattern(lists:usort(Ts)), K}, undefined} || {K, Ts} <- lists:sort(maps:to_list(ByKind))].
+
+%% @doc 请求体里用户自己写的文字（模型识别只读这些；系统提示、工具结果、助手回合不送）：
+%% OpenAI / Anthropic 的 role = user 消息的字符串内容与 text 部件（Anthropic 的 tool_result 块不算）；
+%% Responses 的字符串 input，或 role = user 的输入项里的 input_text / text 部件。
+-spec user_texts(openai | anthropic | responses | atom(), term()) -> [binary()].
+user_texts(responses, #{<<"input">> := In}) when is_binary(In) ->
+    [In];
+user_texts(responses, #{<<"input">> := Items}) when is_list(Items) ->
+    [T || #{<<"role">> := <<"user">>} = It <- Items, T <- content_texts(maps:get(<<"content">>, It, <<>>))];
+user_texts(_, #{<<"messages">> := Ms}) when is_list(Ms) ->
+    [T || #{<<"role">> := <<"user">>} = M <- Ms, T <- content_texts(maps:get(<<"content">>, M, <<>>))];
+user_texts(_, _) ->
+    [].
+
+content_texts(B) when is_binary(B) -> [B];
+content_texts(L) when is_list(L) ->
+    [T || #{<<"type">> := Ty, <<"text">> := T} <- L, is_binary(T),
+          Ty =:= <<"text">> orelse Ty =:= <<"input_text">>];
+content_texts(_) -> [].
+
+%% @doc 占位符的公共开头（还原前的快速判断用）
+-spec placeholder_start() -> binary().
+placeholder_start() -> ?PH_START.
 
 %% @doc 脱敏请求体（JSON map）：{新请求体, 占位符 → 原值}。
 -spec scan(map()) -> {map(), mapping()}.
@@ -140,29 +184,38 @@ walk(B, Rules, Acc) when is_binary(B) ->
 walk(V, _Rules, Acc) ->
     {V, Acc}.
 
-%% 所有规则的命中按出现位置排序，重叠时取先出现的（同位置取更长的）；占位符按出现顺序编号
+%% 所有规则的命中按出现位置排序，重叠时取先出现的（同位置取更长的，同样长时规则先于模型实体）；
+%% 占位符按出现顺序编号
 replace(Text, Rules, Acc) ->
-    Hits = lists:append([[{Pos, -Len} || [{Pos, Len}] <- Ms,
-                                         Check =:= undefined orelse Check(binary:part(Text, Pos, Len))]
-                         || {_Name, Re, Check} <- Rules,
-                            {match, Ms} <- [re:run(Text, Re, [global, {capture, first, index}])]]),
+    Hits = lists:append([hits(Text, Matcher, Check) || {_Name, Matcher, Check} <- Rules]),
     case Hits of
         [] -> {Text, Acc};
         _ ->
             {Parts, Acc1, Last} =
-                lists:foldl(fun({Pos, _}, {_, _, From} = St) when Pos < From -> St;
-                               ({Pos, NegLen}, {Ps, A, From}) ->
-                                    {Ph, A1} = placeholder(binary:part(Text, Pos, -NegLen), A),
+                lists:foldl(fun({Pos, _, _, _}, {_, _, From} = St) when Pos < From -> St;
+                               ({Pos, NegLen, _, Kind}, {Ps, A, From}) ->
+                                    {Ph, A1} = placeholder(Kind, binary:part(Text, Pos, -NegLen), A),
                                     {[Ph, binary:part(Text, From, Pos - From) | Ps], A1, Pos - NegLen}
                             end, {[], Acc, 0}, lists:sort(Hits)),
             {iolist_to_binary(lists:reverse([binary:part(Text, Last, byte_size(Text) - Last) | Parts])), Acc1}
     end.
 
-placeholder(V, {Fwd, Rev} = A) ->
+%% 一条规则的命中：{位置, -长度, 优先级, 类型}
+hits(Text, {literal, CP, Kind}, _Check) ->
+    [{Pos, -Len, 1, Kind} || {Pos, Len} <- binary:matches(Text, CP)];
+hits(Text, Re, Check) ->
+    case re:run(Text, Re, [global, {capture, first, index}]) of
+        {match, Ms} ->
+            [{Pos, -Len, 0, ?SECRET} || [{Pos, Len}] <- Ms, Len > 0,
+                                       Check =:= undefined orelse Check(binary:part(Text, Pos, Len))];
+        nomatch -> []
+    end.
+
+placeholder(Kind, V, {Fwd, Rev} = A) ->
     case maps:find(V, Fwd) of
         {ok, Ph} -> {Ph, A};
         error ->
-            Ph = <<?PREFIX/binary, (integer_to_binary(map_size(Fwd) + 1))/binary, "]]">>,
+            Ph = <<?PH_START/binary, Kind/binary, "_", (integer_to_binary(map_size(Fwd) + 1))/binary, "]]">>,
             {Ph, {Fwd#{V => Ph}, Rev#{Ph => V}}}
     end.
 
@@ -179,7 +232,7 @@ restore(Text, Map) ->
 -spec restore(binary(), mapping(), plain | json) -> binary().
 restore(Text, Map, _) when map_size(Map) =:= 0 -> Text;
 restore(Text, Map, Mode) ->
-    case binary:match(Text, ?PREFIX) of
+    case binary:match(Text, ?PH_START) of
         nomatch -> Text;
         _ -> maps:fold(fun(Ph, V, T) -> binary:replace(T, Ph, escape(V, Mode), [global]) end, Text, Map)
     end.
@@ -405,7 +458,7 @@ text(Field, Text, Mode, #rs{map = Map, carry = C} = S) ->
 
 %% 末尾若是占位符前缀的一部分（如 "[["、"[[LG_SEC"、"[[LG_SECRET_12"、"[[LG_SECRET_12]"），留到下一片
 split_tail(B) ->
-    Max = byte_size(?PREFIX) + 12,
+    Max = byte_size(?PH_START) + 8 + 12,   %% 类型名至多 7 个字母 + "_"，编号 + "]]"
     From = max(0, byte_size(B) - Max),
     case binary:matches(B, <<"[[">>, [{scope, {From, byte_size(B) - From}}]) ++ last_bracket(B) of
         [] -> {B, <<>>};
@@ -426,15 +479,15 @@ last_bracket(B) when byte_size(B) > 0 ->
 last_bracket(_) -> [].
 
 possible_prefix(Tail) ->
-    P = ?PREFIX,
+    P = ?PH_START,
     case byte_size(Tail) =< byte_size(P) of
         true -> binary:part(P, 0, byte_size(Tail)) =:= Tail;
         false ->
             case binary:part(Tail, 0, byte_size(P)) =:= P of
                 true ->
                     Rest = binary:part(Tail, byte_size(P), byte_size(Tail) - byte_size(P)),
-                    %% 数字，可能还差结尾的 "]]"
-                    re:run(Rest, "^\\d{0,9}\\]?$") =/= nomatch;
+                    %% 类型名、"_"、数字，可能还差结尾的 "]]"
+                    re:run(Rest, "^[A-Z]{0,8}(?:_\\d{0,9}\\]?)?$") =/= nomatch;
                 false -> false
             end
     end.

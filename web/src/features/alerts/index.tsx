@@ -33,6 +33,7 @@ const EVENTS: Record<AlertEvent, { label: string; threshold?: { label: string; u
   upstream_down: { label: tk('上游故障'), threshold: { label: tk('连续失败次数'), unit: tk('次'), def: 3 } },
   catalog_sync_failed: { label: tk('模型目录同步失败') },
   balance_low: { label: tk('余额不足（告警线在凭证上设置）') },
+  redact_ner_failed: { label: tk('脱敏识别失败（本地小模型）'), threshold: { label: tk('1 分钟内失败次数'), unit: tk('次'), def: 3 } },
 }
 
 const LEVEL = {

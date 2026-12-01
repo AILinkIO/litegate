@@ -17,7 +17,7 @@
 
 
 -spec events() -> [lg_alert_event()].
-events() -> [budget, upstream_down, plan_quota, catalog_sync_failed, balance_low, login_brute_force].
+events() -> [budget, upstream_down, plan_quota, catalog_sync_failed, balance_low, login_brute_force, redact_ner_failed].
 
 %% budget / plan_quota：已用百分比；upstream_down：连续失败次数
 -spec default_threshold(lg_alert_event()) -> number() | undefined.
@@ -29,7 +29,9 @@ default_threshold(catalog_sync_failed) -> undefined;
 %% 余额告警线在凭证上设置（options.balance.alert_below）；
 %% login_brute_force 的计数与冷却由 lg_login_guard 控制，规则只选通知渠道
 default_threshold(balance_low) -> undefined;
-default_threshold(login_brute_force) -> undefined.
+default_threshold(login_brute_force) -> undefined;
+%% redact_ner_failed：1 分钟内识别失败（超时或出错）次数
+default_threshold(redact_ner_failed) -> 3.
 
 %%====================================================================
 %% 渠道

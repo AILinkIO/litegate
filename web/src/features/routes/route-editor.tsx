@@ -98,7 +98,7 @@ export function RouteEditor({ route, initial, credentials, routes, keys, onClose
     && d.targets.every((tg) => (tg.route ? tg.route !== d.name : tg.credential && tg.upstream_model.trim()))
     && (isWildcard(d.name) || d.targets.every((tg) => tg.route || tg.upstream_model.trim() !== '*'))
   const hasIntent = rules.some((r) => r.intent.trim())
-  const judgeOk = engine === 'laya' || (engine === 'systemone' ? decisionRoute !== '' : classifier !== '')
+  const judgeOk = engine === 'laya' || engine === 'slm' || (engine === 'systemone' ? decisionRoute !== '' : classifier !== '')
   const rulesOk = rules.every((r) => ruleValid(r) && rangeOk(r)) && (!hasIntent || judgeOk)
   const limitsOk = limitValid(limit) && keyLimits.every((k) => k.key_id && limitValid(k.draft))
     && new Set(keyLimits.map((k) => k.key_id)).size === keyLimits.length
@@ -267,7 +267,7 @@ export function RouteEditor({ route, initial, credentials, routes, keys, onClose
               </Section>
               <Section title={t('保护')}>
                 <CheckRow checked={redact} onChange={setRedact} label={t('敏感信息脱敏')}
-                  hint={t('密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）')} />
+                  hint={t('密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）；配了本地小模型（slm_url）时还会识别人名 / 地址')} />
                 <CheckRow checked={loopGuard} onChange={setLoopGuard} label={t('流式复读检测')} hint={t('模型陷入重复输出时提前结束')} />
               </Section>
             </TabsContent>

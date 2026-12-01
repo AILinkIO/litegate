@@ -155,3 +155,65 @@ collect_openai(Frames, Map) ->
 events(Out) ->
     {Evs, _} = lg_sse:parse(iolist_to_binary(Out)),
     [J || #{data := D} <- Evs, D =/= <<"[DONE]">>, J <- [json:decode(D)]].
+
+redact_ner_on_fail_validate_test_() ->
+    [?_assertEqual(ok, lg_redact:validate(redact_ner_on_fail, <<"rules">>)),
+     ?_assertEqual(ok, lg_redact:validate(redact_ner_on_fail, <<"block">>)),
+     ?_assertMatch({error, _}, lg_redact:validate(redact_ner_on_fail, <<"wait">>))].
+
+%%====================================================================
+%% 小模型认出的实体（字面规则、带类型的占位符）
+%%====================================================================
+
+entity_rules_mask_everywhere_test() ->
+    Rules = lg_redact:rules() ++ lg_redact:entity_rules([{<<"PERSON">>, <<"王建国"/utf8>>},
+                                                         {<<"ADDRESS">>, <<"北京市朝阳区建国路88号"/utf8>>},
+                                                         {<<"PERSON">>, <<"王"/utf8>>}]),   %% 单字丢掉
+    Body = #{<<"messages">> => [#{<<"role">> => <<"system">>, <<"content">> => <<"客户王建国的资料"/utf8>>},
+                                #{<<"role">> => <<"user">>,
+                                  <<"content">> => <<"王建国住在北京市朝阳区建国路88号，key "/utf8, ?SK/binary>>}]},
+    {B, Map} = lg_redact:scan(Body, Rules),
+    [#{<<"content">> := Sys}, #{<<"content">> := User}] = maps:get(<<"messages">>, B),
+    %% 编号按出现顺序、在各类型间共用；同一个值同一个占位符（系统提示里的也换掉）
+    ?assertEqual(<<"客户[[LG_PERSON_1]]的资料"/utf8>>, Sys),
+    ?assertEqual(<<"[[LG_PERSON_1]]住在[[LG_ADDRESS_2]]，key [[LG_SECRET_3]]"/utf8>>, User),
+    ?assertEqual(<<"王建国"/utf8>>, maps:get(<<"[[LG_PERSON_1]]">>, Map)),
+    ?assertEqual(?SK, lg_redact:restore(<<"[[LG_SECRET_3]]">>, Map)).
+
+rule_beats_entity_on_same_span_test() ->
+    %% 模型把一个密钥也当成了人名：同位置同长度时规则优先，类型是 SECRET
+    Rules = lg_redact:rules() ++ lg_redact:entity_rules([{<<"PERSON">>, ?SK}]),
+    {B, _} = lg_redact:scan(#{<<"t">> => ?SK}, Rules),
+    ?assertEqual(<<"[[LG_SECRET_1]]">>, maps:get(<<"t">>, B)).
+
+user_texts_test_() ->
+    U = fun lg_redact:user_texts/2,
+    [?_assertEqual([<<"a">>, <<"b">>],
+                   U(openai, #{<<"messages">> => [#{<<"role">> => <<"system">>, <<"content">> => <<"s">>},
+                                                  #{<<"role">> => <<"user">>, <<"content">> => <<"a">>},
+                                                  #{<<"role">> => <<"assistant">>, <<"content">> => <<"x">>},
+                                                  #{<<"role">> => <<"user">>,
+                                                    <<"content">> => [#{<<"type">> => <<"text">>, <<"text">> => <<"b">>},
+                                                                      #{<<"type">> => <<"image_url">>}]}]})),
+     %% Anthropic 的 tool_result 块不算用户写的
+     ?_assertEqual([<<"q">>],
+                   U(anthropic, #{<<"messages">> => [#{<<"role">> => <<"user">>,
+                                                       <<"content">> => [#{<<"type">> => <<"tool_result">>, <<"content">> => <<"out">>},
+                                                                         #{<<"type">> => <<"text">>, <<"text">> => <<"q">>}]}]})),
+     ?_assertEqual([<<"hi">>], U(responses, #{<<"input">> => <<"hi">>})),
+     ?_assertEqual([<<"r">>],
+                   U(responses, #{<<"input">> => [#{<<"type">> => <<"message">>, <<"role">> => <<"user">>,
+                                                    <<"content">> => [#{<<"type">> => <<"input_text">>, <<"text">> => <<"r">>}]},
+                                                  #{<<"type">> => <<"function_call_output">>, <<"output">> => <<"o">>}]})),
+     ?_assertEqual([], U(openai, #{}))].
+
+typed_placeholder_stream_split_test() ->
+    Map = #{<<"[[LG_PERSON_1]]">> => <<"王建国"/utf8>>, <<"[[LG_ADDRESS_12]]">> => <<"建国路88号"/utf8>>},
+    %% 按字节切：正文用 ASCII（还原出的值是中文）
+    Text = <<"to [[LG_PERSON_1]] at [[LG_ADDRESS_12]] then [[LG_ x [[LGX [">>,
+    Want = <<"to 王建国 at 建国路88号 then [[LG_ x [[LGX ["/utf8>>,
+    [begin
+         Parts = split_every(Text, N),
+         Frames = [chunk(#{<<"content">> => P}, null) || P <- Parts] ++ [chunk(#{}, <<"stop">>), <<"data: [DONE]\n\n">>],
+         ?assertEqual(Want, collect_openai(Frames, Map))
+     end || N <- lists:seq(1, 24)].

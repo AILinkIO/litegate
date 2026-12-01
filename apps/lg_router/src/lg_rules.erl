@@ -9,6 +9,7 @@
 %% 意图：先收集「除意图外其他条件都满足」的规则的意图，遇到第一条不带意图且命中的规则就停止（不调用判断模型）；
 %% 有意图时调用 classifier 路由：回答开头的整数（允许空白 / 标点装饰前缀）1..n 对应意图，0 / 无数字 / 越界视为不命中。
 %% 路由选项 intent_engine = laya 时先问本地 Laya（lg_laya），失败再问 classifier 路由（有配置时）；
+%% intent_engine = slm 时先问本地小模型（lg_slm，llama-server 上的 Qwen3.5 等），失败同样改问 classifier 路由；
 %% intent_engine = systemone 时先问决策模型路由 decision_route（System One，问法 decision_style 见 lg_decision），
 %% 失败或超时（decision_timeout_ms）再问 classifier 路由。
 %% 判断结果按 {消息, 意图列表} 缓存 10 分钟；超时（intent_timeout_ms）或失败时本轮不按意图命中，不影响请求。
@@ -143,7 +144,8 @@ evaluate(Rules, {Engine, Classifier, Decision}, Client, Req, Ctx) ->
                        [] -> undefined;
                        _ when Engine =:= <<"systemone">>, Decision =/= undefined ->
                            (ask_systemone(Decision, Classifier, Intents, Req, Ctx))#{intents => Intents};
-                       _ when Classifier =:= undefined, Engine =/= <<"laya">> -> #{error => <<"no classifier">>};
+                       _ when Classifier =:= undefined, Engine =/= <<"laya">>, Engine =/= <<"slm">> ->
+                           #{error => <<"no classifier">>};
                        _ -> (ask(Engine, Classifier, Intents, Req, Ctx))#{intents => Intents}
                    end,
     Answer = case IntentResult of
@@ -290,8 +292,32 @@ ask(<<"laya">>, Classifier, Intents, Req, Ctx) ->
         false -> #{answer => 0, ms => 0, error => <<"laya disabled">>, classifier => <<"laya">>};
         _ -> ask_laya(Classifier, Intents, Req, Ctx)
     end;
+ask(<<"slm">>, Classifier, Intents, Req, Ctx) ->
+    ask_slm(Classifier, Intents, Req, Ctx);
 ask(Engine, Classifier, Intents, Req, Ctx) ->
     ask_route(Engine, Classifier, Intents, Req, Ctx).
+
+%% 本地小模型判断：同 Laya（结果按意图 + 消息缓存；失败或超时 slm_timeout_ms 改问后备路由）；
+%% slm_url 为空 ⇒ 视为失败（有后备就问后备）
+ask_slm(Classifier, Intents, Req, Ctx) ->
+    Text = lg_session:last_user_text(Req, ?MAX_TEXT),
+    CacheKey = crypto:hash(sha256, term_to_binary({slm, Intents, Text})),
+    case lg_affinity:intent_cached(CacheKey) of
+        {ok, Answer} ->
+            #{answer => Answer, ms => 0, cached => true, classifier => <<"slm">>};
+        miss ->
+            T0 = lg_time:now_ms(),
+            case lg_slm:classify(Intents, Text, lg_config:get(slm_timeout_ms)) of
+                {ok, Answer, Reply} ->
+                    lg_affinity:intent_cache(CacheKey, Answer, ?INTENT_TTL_MS),
+                    #{answer => Answer, ms => lg_time:now_ms() - T0, reply => Reply, classifier => <<"slm">>};
+                {error, Why} when Classifier =:= undefined ->
+                    #{answer => 0, ms => lg_time:now_ms() - T0, error => Why, classifier => <<"slm">>};
+                {error, Why} ->
+                    R = ask_llm(Classifier, Intents, Text, Ctx),
+                    R#{local_error => Why, ms => lg_time:now_ms() - T0}
+            end
+    end.
 
 ask_laya(Classifier, Intents, Req, Ctx) ->
     Text = lg_session:last_user_text(Req, ?MAX_TEXT),

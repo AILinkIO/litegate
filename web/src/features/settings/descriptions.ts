@@ -28,6 +28,14 @@ export const DESCRIPTIONS: Record<string, string> = {
   laya_url: tk('本地意图判断服务 Laya 的地址（如 http://172.17.0.1:4001），路由选择「本地 Laya」判断方式时使用；空为不可用'),
   laya_min_prob: tk('Laya 判断命中所需的最低概率（0–1），低于此值视为「都不是」'),
   laya_timeout_ms: tk('Laya 判断超时（毫秒），应短于 intent_timeout_ms，失败时还有时间改问后备判断模型'),
+  slm_url: tk('本地小模型服务 llama-server 的地址（如 http://slm:4002，部署见 decision/slm/）：路由选择「本地小模型」判断方式时使用，开了脱敏的 Key / 路由也用它识别人名 / 地址；空为不可用'),
+  slm_model: tk('请求里带的模型名；llama-server 只加载一个模型时留空'),
+  slm_min_prob: tk('本地小模型判断命中所需的最低概率（0–1），低于此值视为「都不是」；缺省 0.6 按 2B 定，用 0.8B 时建议 0.4'),
+  slm_timeout_ms: tk('本地小模型意图判断超时（毫秒），应短于 intent_timeout_ms，失败时还有时间改问后备判断模型'),
+  slm_concurrency: tk('同时在途的脱敏识别请求数，与 llama-server 的 -np（容器的 SLM_PARALLEL）一致'),
+  redact_ner: tk('脱敏时用本地小模型从用户消息里识别人名 / 具体地址（需配 slm_url）；认出的值在整个请求里都换成占位符；识别超时或出错时按 redact_ner_on_fail 处理'),
+  redact_ner_timeout_ms: tk('小模型识别最多等多久（毫秒）；到点还没读完时按 redact_ner_on_fail 处理，没读完的在后台继续读，客户端重试或下一轮时补上'),
+  redact_ner_on_fail: tk('小模型识别超时或出错时：rules 只按规则脱敏、照常发出；block 拦下请求（503 + Retry-After，识别在后台继续，客户端重试时通常已就绪）'),
   decision_min_prob: tk('决策模型（System One，如百炼 decision-model-preview）判断命中所需的最低概率（0–1），低于此值视为「都不是」'),
   decision_timeout_ms: tk('决策模型判断超时（毫秒），应短于 intent_timeout_ms，失败时还有时间改问后备判断模型'),
   patience_ms: tk('所有候选都繁忙（5xx、超时、网络错误、短时限流）且客户端还没收到内容时，等待多久（毫秒）后整轮再试；0 为关闭'),
@@ -57,6 +65,7 @@ export const DESCRIPTIONS: Record<string, string> = {
 /** 取值固定的字符串参数：在运行参数页用下拉框编辑（label 是 tk() 原文） */
 export const CHOICES: Record<string, { value: string; label: string }[]> = {
   alert_language: [{ value: 'zh', label: tk('中文') }, { value: 'en', label: 'English' }],
+  redact_ner_on_fail: [{ value: 'rules', label: tk('按规则继续') }, { value: 'block', label: tk('拦下请求') }],
 }
 
 /** 运行参数分组：按 key 前缀或列表归类，未列出的放在「其他」 */
@@ -65,8 +74,9 @@ export const GROUPS: { title: string; keys: string[] }[] = [
     'patience_ms', 'patience_rounds', 'queue_limit', 'queue_wait_ms', 'probe_interval_ms'] },
   { title: tk('流式'), keys: ['stream_hold_ms', 'stream_hold_max_ms', 'keepalive_ms', 'loop_repeat'] },
   { title: tk('规则路由'), keys: ['intent_timeout_ms', 'timezone_offset_min', 'laya_enabled', 'laya_url', 'laya_min_prob', 'laya_timeout_ms', 'decision_min_prob', 'decision_timeout_ms'] },
+  { title: tk('本地小模型'), keys: ['slm_url', 'slm_model', 'slm_min_prob', 'slm_timeout_ms', 'slm_concurrency'] },
   { title: tk('额度与余额'), keys: ['plan_poll_interval_ms', 'balance_poll_interval_ms'] },
-  { title: tk('敏感信息脱敏'), keys: ['redact_rules', 'redact_pii'] },
+  { title: tk('敏感信息脱敏'), keys: ['redact_rules', 'redact_pii', 'redact_ner', 'redact_ner_timeout_ms', 'redact_ner_on_fail'] },
   { title: tk('中间件'), keys: ['middleware_plugin_dir'] },
   { title: tk('链路导出（OTLP）'), keys: ['otlp_enabled', 'otlp_endpoint', 'otlp_headers', 'otlp_bodies', 'otlp_metrics_enabled', 'otlp_metrics_interval_ms'] },
   { title: tk('数据保留'), keys: ['record_messages', 'log_retention_days', 'usage_retention_days'] },

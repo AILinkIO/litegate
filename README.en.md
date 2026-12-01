@@ -89,6 +89,13 @@ docker compose up -d
 docker compose logs -f
 ```
 
+Optional local small model (intent classification and redaction of names / addresses, see [Configuration · Local models](docs/en/configuration.md#local-models-laya-and-the-small-model)):
+
+```sh
+decision/slm/download-model.sh /home/david/apps/slm
+docker compose --profile slm up -d      # then set the setting slm_url to http://slm:4002
+```
+
 Inside the container the gateway listens on `0.0.0.0`, so console login must be enabled: `LITEGATE_CONSOLE_AUTH=true`,
 with `LITEGATE_ADMIN_PASSWORD` creating the admin account on first start. With a non-loopback bind and login disabled the gateway refuses to start,
 unless you explicitly accept the risk with `LITEGATE_ALLOW_INSECURE_BIND=true` (trusted, isolated networks only).

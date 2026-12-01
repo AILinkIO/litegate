@@ -5,6 +5,25 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.4.0 — 2026-12-01
+
+### Added
+
+- **Local small model**: deployment for llama.cpp `llama-server` (`decision/slm/`, the compose `slm` profile,
+  `decision/slm/download-model.sh` to download and verify models) and settings such as `slm_url`. The default model is **Qwen3.5-2B**
+  (0.8B optional: 23 vs 18 of 24 intent questions right, detection recall 7/10 vs 3/10; see designs/D07).
+  - New route classification method "Local small model" (`intent_engine = slm`): one multiple-choice question in a single forward pass,
+    probabilities from logprobs; falls back to the fallback classifier route on failure or timeout. Laya is unchanged.
+  - **Redaction of names / addresses**: with the small model configured, keys / routes with redaction on first let it pick person names and
+    street addresses out of user messages, replace them everywhere in the request with `[[LG_PERSON_N]]` / `[[LG_ADDRESS_N]]` and restore them
+    in replies (settings `redact_ner`, `redact_ner_timeout_ms`, default 3000). On detection timeout or error the new switch `redact_ner_on_fail` decides:
+    `rules` (default) sends the request with rule-based redaction only, `block` blocks it (503 + `Retry-After`; detection continues in the background and is
+    usually ready on retry). The detector warms up when it starts or when the URL is set. Laya does not support redaction; without the small model only
+    rule-based redaction is available.
+  - The detection core is `beamai_privacy` from beamai_extra (added as a dependency).
+- Metric `litegate_redact_ner_total{result=found|none|timeout|error, action=pass|rules|blocked}`; alert event `redact_ner_failed`
+  (redaction detection failures within 1 minute reach the threshold, 3 by default).
+
 ## 1.3.2 — 2026-11-26
 
 ### Added

@@ -111,15 +111,25 @@ call(F, _Kind, _Body, _Key, Req) ->
 call_prepared(F, Kind, Model, Body0, Ctx0, Req) ->
     case prepare(F, Body0, Ctx0) of
         {ok, Body1, Ctx1} ->
-            {Body, Ctx} = redact(F, Body1, Ctx1),
-            WantStream = maps:get(<<"stream">>, Body, false) =:= true,
-            case lg_provider:streamable(Kind) andalso WantStream of
-                true -> stream(F, Body, Ctx, Req);
-                false when WantStream ->
-                    %% T12：非 chat 端点 stream:true 被忽略，整包返回（OpenAI SDK 兼容性）
-                    sync(F, Body, Ctx#{stream_ignored => true}, Req);
-                false ->
-                    sync(F, Body, Ctx, Req)
+            case redact(F, Body1, Ctx1) of
+                {ok, Body, Ctx} ->
+                    WantStream = maps:get(<<"stream">>, Body, false) =:= true,
+                    case lg_provider:streamable(Kind) andalso WantStream of
+                        true -> stream(F, Body, Ctx, Req);
+                        false when WantStream ->
+                            %% T12：非 chat 端点 stream:true 被忽略，整包返回（OpenAI SDK 兼容性）
+                            sync(F, Body, Ctx#{stream_ignored => true}, Req);
+                        false ->
+                            sync(F, Body, Ctx, Req)
+                    end;
+                {block, Why} ->
+                    %% 小模型识别超时 / 出错且 redact_ner_on_fail = block：不发上游；识别在后台继续，客户端按
+                    %% Retry-After 重试时通常已命中缓存
+                    lg_live:request_end(maps:get(id, Ctx1, undefined), #{route => Model, status => 503}),
+                    Secs = max(1, (lg_config:get(redact_ner_timeout_ms) + 999) div 1000),
+                    Req1 = cowboy_req:set_resp_header(<<"retry-after">>, integer_to_binary(Secs), Req),
+                    lg_web_util:error_reply(F, 503, <<"api_error">>,
+                                            <<"Redaction not ready (small model ", Why/binary, "); retry shortly">>, Req1)
             end;
         {error, Msg} ->
             lg_live:request_end(maps:get(id, Ctx0, undefined), #{route => Model, status => 400}),
@@ -128,19 +138,62 @@ call_prepared(F, Kind, Model, Body0, Ctx0, Req) ->
 
 %% 敏感信息脱敏：发往上游与写入日志的都是脱敏后的请求体；回复写给客户端前还原。
 %% Ctx 中 redact => 占位符 → 原值（没有命中时不设），original => 脱敏前的请求体（保存 Responses 会话用）
+%% 配了本地小模型时先让它从用户消息里认人名 / 地址（lg_slm_ner）；超时 / 出错按 redact_ner_on_fail：
+%% rules ⇒ 这一次只按规则；block ⇒ {block, 原因}（调用方回 503）。
 redact(F, Body, #{redact := true} = Ctx) ->
-    case lg_redact:scan(Body) of
-        {_, Map} when map_size(Map) =:= 0 -> {Body, maps:remove(redact, Ctx)};
-        {Body1, Map} ->
-            lg_metrics:inc(litegate_redactions_total, [], map_size(Map)),
-            {Body1, Ctx#{redact => Map, original => Body, redact_stream => lg_redact:stream_new(F, Map)}}
+    case ner_rules(F, Body) of
+        {block, Why} ->
+            {block, Why};
+        {ok, Extra} ->
+            case lg_redact:scan(Body, lg_redact:rules() ++ Extra) of
+                {_, Map} when map_size(Map) =:= 0 -> {ok, Body, maps:remove(redact, Ctx)};
+                {Body1, Map} ->
+                    lg_metrics:inc(litegate_redactions_total, [], map_size(Map)),
+                    {ok, Body1, Ctx#{redact => Map, original => Body, redact_stream => lg_redact:stream_new(F, Map)}}
+            end
     end;
 redact(_F, Body, Ctx) ->
-    {Body, maps:remove(redact, Ctx)}.
+    {ok, Body, maps:remove(redact, Ctx)}.
+
+ner_rules(F, Body) ->
+    case lg_slm_ner:active() of
+        false -> {ok, []};
+        true ->
+            case lg_slm_ner:entities(lg_redact:user_texts(F, Body)) of
+                {ok, []} ->
+                    lg_metrics:inc(litegate_redact_ner_total, [{result, none}, {action, pass}]),
+                    {ok, []};
+                {ok, Ents} ->
+                    lg_metrics:inc(litegate_redact_ner_total, [{result, found}, {action, pass}]),
+                    {ok, lg_redact:entity_rules(Ents)};
+                {error, {timeout, N}} ->
+                    ner_failed(timeout, iolist_to_binary(["timed out with ", integer_to_binary(N), " message(s) unread"]));
+                {error, Why} ->
+                    ner_failed(error, case is_binary(Why) of
+                                          true -> Why;
+                                          false -> iolist_to_binary(io_lib:format("~0p", [Why]))
+                                      end)
+            end
+    end.
+
+%% 识别失败：按开关决定放行（只按规则）还是拦下；计数、记日志、报告警（有规则时）
+ner_failed(Kind, Why) ->
+    Action = case lg_config:get(redact_ner_on_fail) of
+                 <<"block">> -> blocked;
+                 _ -> rules
+             end,
+    lg_metrics:inc(litegate_redact_ner_total, [{result, Kind}, {action, Action}]),
+    logger:warning("redaction small-model detection ~ts (~ts): ~ts",
+                   [Kind, Action, string:slice(Why, 0, 200)]),
+    lg_alert:redact_ner_failed(Kind, Action),
+    case Action of
+        blocked -> {block, <<(atom_to_binary(Kind))/binary, ": ", Why/binary>>};
+        rules -> {ok, []}
+    end.
 
 unredact(#{redact := Map}, Resp) ->
     Bin = iolist_to_binary(Resp),
-    case binary:match(Bin, <<"[[LG_SECRET_">>) of
+    case binary:match(Bin, lg_redact:placeholder_start()) of
         nomatch -> Bin;
         _ ->
             case catch json:decode(Bin) of

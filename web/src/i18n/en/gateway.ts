@@ -81,7 +81,8 @@ export default {
   '整个会话': 'Whole session',
   '保护': 'Protection',
   '敏感信息脱敏': 'Redact sensitive data',
-  '密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）': 'Secrets are replaced with placeholders before reaching the upstream and restored in replies (rules: settings redact_rules / redact_pii)',
+  '密钥类内容换成占位符再发往上游，回复中还原（规则见运行参数 redact_rules / redact_pii）；配了本地小模型（slm_url）时还会识别人名 / 地址':
+    'Secrets are replaced with placeholders before reaching the upstream and restored in replies (rules: settings redact_rules / redact_pii); with a local small model (slm_url) names / addresses are found too',
   '流式复读检测': 'Streaming repetition guard',
   '模型陷入重复输出时提前结束': 'Stop early when the model gets stuck repeating itself',
   '可调用的 API Key': 'Allowed API Keys',
@@ -123,6 +124,9 @@ export default {
   '判断模型': 'Judge model',
   '决策模型': 'Decision model',
   '本地 Laya': 'Local Laya',
+  '本地小模型': 'Local small model',
+  '本地小模型服务（运行参数 slm_url，llama-server 上的 Qwen3.5 等），CPU 上约 0.3–1 秒、不耗额度；概率低于 slm_min_prob 视为不命中；同一服务也用于脱敏时识别人名 / 地址':
+    'Local small model service (setting slm_url, e.g. Qwen3.5 on llama-server), ~0.3–1 s on CPU, uses no quota; probability below slm_min_prob counts as no match; the same service also finds names / addresses for redaction',
   '决策模型（路由）': 'Decision model (route)',
   '请选择决策模型路由': 'Select a decision model route',
   'TypeSafe System One 接口（如百炼 decision-model-preview），约 0.05 秒、只按输入计费；概率低于 decision_min_prob 视为不命中': 'TypeSafe System One API (e.g. Bailian decision-model-preview), ~0.05 s, billed on input only; probability below decision_min_prob counts as no match',

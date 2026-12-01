@@ -19,7 +19,7 @@
 -include_lib("lg_core/include/lg_core.hrl").
 
 -export([start_link/0, target_result/3, budget/4, plan_status/3, balance_status/3,
-         login_brute_force/3, test_channel/1, history/1, flush/0]).
+         login_brute_force/3, redact_ner_failed/2, test_channel/1, history/1, flush/0]).
 -export([lang/0, copy/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -35,6 +35,7 @@
     plan = #{} :: #{{binary(), binary(), binary()} => true}, %% {凭证, 窗口, 规则} → 已告警、待恢复
     low = #{} :: #{{binary(), binary()} => true},          %% {凭证, 规则} → 余额已告警、待恢复
     catalog_at = 0 :: non_neg_integer(),                  %% 已处理的最近一次目录同步失败时间
+    ner_fails = [] :: [non_neg_integer()],                %% 最近 1 分钟内脱敏识别失败的时间（新的在前）
     sender :: pid() | undefined
 }).
 
@@ -66,6 +67,11 @@ balance_status(CredId, Name, Status) ->
 -spec login_brute_force(binary(), inet:ip_address(), pos_integer()) -> ok.
 login_brute_force(Username, PeerIp, Failures) ->
     cast(login_brute_force, {login_brute_force, Username, PeerIp, Failures}).
+
+%% @doc 脱敏的小模型识别失败一次（lg_web_llm 调用）：Kind = timeout | error，Action = rules | blocked。
+-spec redact_ner_failed(timeout | error, rules | blocked) -> ok.
+redact_ner_failed(Kind, Action) ->
+    cast(redact_ner_failed, {redact_ner_failed, Kind, Action}).
 
 %% 该事件没有启用的规则时不投递（热路径：每次上游尝试、每次计费都会上报）
 cast(Event, Msg) ->
@@ -126,7 +132,9 @@ handle_cast({plan, CredId, Name, Status}, S) ->
 handle_cast({balance, CredId, Name, Status}, S) ->
     {noreply, on_balance(CredId, Name, Status, S)};
 handle_cast({login_brute_force, Username, PeerIp, Failures}, S) ->
-    {noreply, on_login_brute_force(Username, PeerIp, Failures, S)}.
+    {noreply, on_login_brute_force(Username, PeerIp, Failures, S)};
+handle_cast({redact_ner_failed, Kind, Action}, S) ->
+    {noreply, on_redact_ner_failed(Kind, Action, S)}.
 
 handle_info(check, S) ->
     erlang:send_after(?CHECK_MS, self(), check),
@@ -296,6 +304,21 @@ on_login_brute_force(Username, PeerIp, Failures, S) ->
         end,
     S.
 
+%% 1 分钟内失败次数达到规则阈值 ⇒ 告警；同一规则静默期（alert_silence_ms）内不重复
+on_redact_ner_failed(Kind, Action, #st{ner_fails = Fs0, fired = Fired} = S) ->
+    Now = lg_time:now_ms(),
+    Fs = [Now | [T || T <- Fs0, Now - T < 60000]],
+    Silence = lg_config:get(alert_silence_ms),
+    Due = [R || #lg_alert_rule{id = Id} = R <- lg_alerts:rules(redact_ner_failed),
+                length(Fs) >= threshold(R), Now - maps:get({redact_ner, Id}, Fired, 0) >= Silence],
+    {Title, Text} = copy(lang(), redact_ner_failed, [length(Fs), Kind, Action]),
+    _ = [notify(redact_ner_failed, warning, Title, Text, #{failures => length(Fs), kind => Kind, action => Action}, Cs)
+         || #lg_alert_rule{channels = Cs} <- Due],
+    S#st{ner_fails = Fs, fired = lists:foldl(fun(#lg_alert_rule{id = Id}, F) -> F#{{redact_ner, Id} => Now} end, Fired, Due)}.
+
+threshold(#lg_alert_rule{threshold = T}) when is_number(T) -> T;
+threshold(_) -> lg_alerts:default_threshold(redact_ner_failed).
+
 check_catalog(#st{catalog_at = Last, fired = Fired} = S) ->
     case lg_db:read(lg_meta, catalog_sync) of
         {ok, #lg_meta{value = #{status := error, at := At} = V}} when At > Last ->
@@ -441,7 +464,16 @@ copy(en, login_brute_force, [Peer, User, N]) ->
 copy(zh, catalog_sync_failed, []) ->
     {<<"模型目录同步失败"/utf8>>, <<>>};
 copy(en, catalog_sync_failed, []) ->
-    {<<"Model catalog sync failed">>, <<>>}.
+    {<<"Model catalog sync failed">>, <<>>};
+copy(zh, redact_ner_failed, [N, Kind, Action]) ->
+    {<<"脱敏识别失败"/utf8>>,
+     fmt("最近 1 分钟本地小模型识别失败 ~b 次（最近一次：~ts），~ts。", [N, case Kind of timeout -> "超时"; _ -> "出错" end,
+                                                  case Action of blocked -> "请求已被拦下"; _ -> "已按规则脱敏放行"
+                                                  end])};
+copy(en, redact_ner_failed, [N, Kind, Action]) ->
+    {<<"Redaction detection failing">>,
+     fmt("The local small model failed ~b time~ts in the last minute (latest: ~ts); ~ts.",
+         [N, plural(N), Kind, case Action of blocked -> "requests were blocked"; _ -> "requests went out with rule-based redaction only" end])}.
 
 fmt(F, Args) -> unicode:characters_to_binary(io_lib:format(F, Args)).
 

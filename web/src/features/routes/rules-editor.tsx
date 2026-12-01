@@ -102,7 +102,7 @@ export function RulesEditor({ rules, onChange, routes, classifierRoutes, credent
         <div className='grid gap-3'>
           <Field label={t('判断方式')}>
             <Segmented value={engine} onChange={(v) => onEngine(v as IntentEngine)}
-              options={[{ value: 'llm', label: t('判断模型') }, { value: 'systemone', label: t('决策模型') }, { value: 'laya', label: t('本地 Laya') }]} />
+              options={[{ value: 'llm', label: t('判断模型') }, { value: 'systemone', label: t('决策模型') }, { value: 'laya', label: t('本地 Laya') }, { value: 'slm', label: t('本地小模型') }]} />
           </Field>
           {engine === 'systemone' && (
             <div className='grid gap-3 sm:grid-cols-2'>
@@ -121,6 +121,11 @@ export function RulesEditor({ rules, onChange, routes, classifierRoutes, credent
               {t('本地 Laya 服务（运行参数 laya_url），约 0.1 秒、不耗额度；概率低于 laya_min_prob 视为不命中；运行参数 laya_enabled 可全局关闭')}
             </p>
           )}
+          {engine === 'slm' && (
+            <p className='text-sm text-muted-foreground'>
+              {t('本地小模型服务（运行参数 slm_url，llama-server 上的 Qwen3.5 等），CPU 上约 0.3–1 秒、不耗额度；概率低于 slm_min_prob 视为不命中；同一服务也用于脱敏时识别人名 / 地址')}
+            </p>
+          )}
           {engine === 'llm' ? (
             <Field label={t('意图判断模型（路由）')} className='max-w-sm' error={classifier ? undefined : t('有意图条件时必须选择')}
               hint={t('建议用小而快、不带推理的模型；判断超时（默认 8 秒）或失败时本轮照常路由；只列出已启用的路由（保存时后端也会校验）')}>
@@ -128,7 +133,9 @@ export function RulesEditor({ rules, onChange, routes, classifierRoutes, credent
             </Field>
           ) : (
             <Field label={t('后备判断模型（路由，可选）')} className='max-w-sm'
-              hint={t('{engine}失败或超时（{param}）时改问这个路由；不选则本轮照常路由', { engine: engine === 'laya' ? 'Laya' : t('决策模型'), param: engine === 'laya' ? 'laya_timeout_ms' : 'decision_timeout_ms' })}>
+              hint={t('{engine}失败或超时（{param}）时改问这个路由；不选则本轮照常路由', {
+                engine: engine === 'laya' ? 'Laya' : engine === 'slm' ? t('本地小模型') : t('决策模型'),
+                param: engine === 'laya' ? 'laya_timeout_ms' : engine === 'slm' ? 'slm_timeout_ms' : 'decision_timeout_ms' })}>
               <SimpleSelect value={classifier} onChange={onClassifier}
                 options={[{ value: '', label: t('不使用') }, ...classifierOptions]} placeholder={t('不使用')} />
             </Field>

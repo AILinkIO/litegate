@@ -67,6 +67,23 @@ export default {
   'Laya 判断命中所需的最低概率（0–1），低于此值视为「都不是」': 'Minimum probability (0–1) for a Laya match; below this counts as "none"',
   'Laya 判断超时（毫秒），应短于 intent_timeout_ms，失败时还有时间改问后备判断模型':
     'Laya timeout (ms); keep it shorter than intent_timeout_ms so the fallback model can still be asked',
+  '本地小模型服务 llama-server 的地址（如 http://slm:4002，部署见 decision/slm/）：路由选择「本地小模型」判断方式时使用，开了脱敏的 Key / 路由也用它识别人名 / 地址；空为不可用':
+    'URL of the local small model llama-server (e.g. http://slm:4002, see decision/slm/): used by routes with the "local small model" method, and by keys / routes with redaction on to find names / addresses; empty means unavailable',
+  '请求里带的模型名；llama-server 只加载一个模型时留空': 'Model name sent in requests; leave empty when llama-server loads a single model',
+  '本地小模型判断命中所需的最低概率（0–1），低于此值视为「都不是」；缺省 0.6 按 2B 定，用 0.8B 时建议 0.4':
+    'Minimum probability (0–1) for a local small model match; below this counts as "none"; the default 0.6 is tuned for 2B, use 0.4 with 0.8B',
+  '小模型识别超时或出错时：rules 只按规则脱敏、照常发出；block 拦下请求（503 + Retry-After，识别在后台继续，客户端重试时通常已就绪）':
+    'When small model detection times out or errors: rules = redact by rules only and send as usual; block = block the request (503 + Retry-After; detection continues in the background and is usually ready when the client retries)',
+  '按规则继续': 'Continue with rules',
+  '拦下请求': 'Block request',
+  '本地小模型意图判断超时（毫秒），应短于 intent_timeout_ms，失败时还有时间改问后备判断模型':
+    'Local small model intent timeout (ms); keep it shorter than intent_timeout_ms so the fallback model can still be asked',
+  '同时在途的脱敏识别请求数，与 llama-server 的 -np（容器的 SLM_PARALLEL）一致':
+    'Concurrent redaction detection requests; match llama-server -np (SLM_PARALLEL in the container)',
+  '脱敏时用本地小模型从用户消息里识别人名 / 具体地址（需配 slm_url）；认出的值在整个请求里都换成占位符；识别超时或出错时按 redact_ner_on_fail 处理':
+    'Use the local small model to find person names / street addresses in user messages when redacting (needs slm_url); found values are replaced everywhere in the request; on timeout or error, redact_ner_on_fail decides',
+  '小模型识别最多等多久（毫秒）；到点还没读完时按 redact_ner_on_fail 处理，没读完的在后台继续读，客户端重试或下一轮时补上':
+    'How long to wait for small model detection (ms); if not done by then, redact_ner_on_fail decides; unread messages keep being read in the background and are covered on retry or the next turn',
   '决策模型（System One，如百炼 decision-model-preview）判断命中所需的最低概率（0–1），低于此值视为「都不是」':
     'Minimum probability (0–1) for a decision model match (System One, e.g. Bailian decision-model-preview); below this counts as "none"',
   '决策模型判断超时（毫秒），应短于 intent_timeout_ms，失败时还有时间改问后备判断模型':
@@ -105,6 +122,7 @@ export default {
   '上游请求': 'Upstream requests',
   '流式': 'Streaming',
   '规则路由': 'Rule routing',
+  '本地小模型': 'Local small model',
   '额度与余额': 'Quota & balance',
   '链路导出（OTLP）': 'Trace export (OTLP)',
   '数据保留': 'Data retention',
@@ -263,8 +281,8 @@ export default {
   '留空不限；请求值超过上限时自动收紧': 'Empty for no cap; larger requested values are clamped',
   '过期时间': 'Expires at',
   '留空永不过期': 'Empty never expires',
-  '该 Key 的请求中密钥类内容换成占位符再发往上游，回复中还原':
-    'Secrets in this key\'s requests are replaced with placeholders before going upstream and restored in responses',
+  '该 Key 的请求中密钥类内容换成占位符再发往上游，回复中还原；配了本地小模型（slm_url）时还会识别人名 / 地址':
+    'Secrets in this key\'s requests are replaced with placeholders before reaching the upstream and restored in replies; with a local small model (slm_url) names / addresses are found too',
   '限流（对该 Key 的全部请求）': 'Rate limits (all requests with this key)',
 
   // ── 告警 ──
@@ -277,6 +295,8 @@ export default {
   '订阅套餐额度': 'Subscription plan quota',
   '窗口已用比例': 'Window used ratio',
   '上游故障': 'Upstream down',
+  '脱敏识别失败（本地小模型）': 'Redaction detection failing (local small model)',
+  '1 分钟内失败次数': 'Failures within 1 minute',
   '连续失败次数': 'Consecutive failures',
   '次': '',
   '模型目录同步失败': 'Catalog sync failed',
