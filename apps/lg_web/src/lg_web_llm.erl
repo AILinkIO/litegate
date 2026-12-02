@@ -18,6 +18,8 @@
 
 init(Req00, #{format := F} = State) ->
     Id = lg_store:new_id(),
+    %% 上游报错解释的语言（T37）：开流后的错误帧在 lg_provider_stream 里生成，拿不到请求头，记在本进程
+    lg_llm_explain:put_lang(lg_llm_explain:lang(cowboy_req:header(<<"accept-language">>, Req00))),
     Req0 = cowboy_req:set_resp_header(<<"x-request-id">>, Id, Req00),
     Req = case cowboy_req:method(Req0) of
               <<"POST">> ->
@@ -335,13 +337,10 @@ stream(F, Body, Ctx, Req0) ->
             S1 = lg_provider:stream_set_idle(S, fun() -> cowboy_req:stream_body(<<": keepalive\n\n">>, nofin, Req) end),
             pump(S1, {Ctx, F, Body, Out, undefined}, Req);
         {error, Err, Out} when Sent =/= undefined ->
-            {Status, _Type, Msg} = lg_web_llm_error:response(F, Err, Out),
+            {Status, _Type, _Msg} = lg_web_llm_error:response(F, Err, Out),
             lg_web_llm_log:record(Ctx, F, true, Body, Out#{error => Err}, Status),
-            Text = case Msg of
-                       {raw, _} -> maps:get(message, Err, <<"Upstream error">>);
-                       M -> M
-                   end,
-            cowboy_req:stream_body(lg_provider:error_frame(F, Text), fin, Sent),
+            {FrameType, Text} = lg_web_llm_error:stream_error(F, Err, Out),
+            cowboy_req:stream_body(lg_provider:error_frame(F, FrameType, Text), fin, Sent),
             Sent;
         {error, Err, Out} ->
             fail(Ctx, F, true, Body, Err, Out, Req0)

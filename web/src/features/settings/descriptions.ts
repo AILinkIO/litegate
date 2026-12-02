@@ -47,6 +47,8 @@ export const DESCRIPTIONS: Record<string, string> = {
   alert_silence_ms: tk('告警静默期（毫秒）：模型目录同步失败在此期间内不重复通知'),
   alert_language: tk('告警通知（标题与正文）使用的语言，与界面语言无关；修改后新产生的通知立即生效'),
   record_messages: tk('记录请求消息与回复内容'),
+  error_explain: tk('上游报错解释：客户端收到的上游错误首行是上游原话与编号，第二行 litegate: 给出解释与建议；上下文超长改成客户端协议认的写法（客户端会压缩后重试）。关闭后原样转发上游错误'),
+  error_show_credential: tk('上游报错首行的前缀写凭证名（关闭时写 upstream，不向客户端暴露凭证名）'),
   log_retention_days: tk('请求日志与对话内容保留天数，0 为永久'),
   usage_retention_days: tk('小时用量汇总保留天数，0 为永久'),
   backup_enabled: tk('配置自动备份：定期把配置导出快照到 <data_dir>/backups/'),
@@ -66,7 +68,7 @@ export const CHOICES: Record<string, { value: string; label: string }[]> = {
 /** 运行参数分组：按 key 前缀或列表归类，未列出的放在「其他」 */
 export const GROUPS: { title: string; keys: string[] }[] = [
   { title: tk('上游请求'), keys: ['upstream_connect_timeout_ms', 'upstream_timeout_ms', 'user_agent', 'route_max_attempts', 'route_cooldown_ms',
-    'patience_ms', 'patience_rounds', 'queue_limit', 'queue_wait_ms', 'probe_interval_ms'] },
+    'patience_ms', 'patience_rounds', 'queue_limit', 'queue_wait_ms', 'probe_interval_ms', 'error_explain', 'error_show_credential'] },
   { title: tk('流式'), keys: ['stream_hold_ms', 'stream_hold_max_ms', 'keepalive_ms', 'loop_repeat'] },
   { title: tk('规则路由'), keys: ['intent_timeout_ms', 'timezone_offset_min', 'laya_enabled', 'laya_url', 'laya_min_prob', 'laya_timeout_ms', 'decision_min_prob', 'decision_timeout_ms'] },
   { title: tk('本地小模型'), keys: ['slm_enabled', 'slm_url', 'slm_model', 'slm_min_prob', 'slm_timeout_ms', 'slm_concurrency'] },

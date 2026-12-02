@@ -297,7 +297,17 @@ logs_and_usage(#{admin := A} = Ctx) ->
     {200, [_, _]} = api(Ctx, A, <<"GET">>, <<"/api/usage?group_by=user_id,day">>),
     ?assertMatch({400, _}, api(Ctx, A, <<"GET">>, <<"/api/usage?group_by=nope">>)),
     {200, #{<<"usage_24h">> := #{<<"requests">> := 3}, <<"counts">> := _}} =
-        api(Ctx, A, <<"GET">>, <<"/api/overview">>).
+        api(Ctx, A, <<"GET">>, <<"/api/overview">>),
+    %% 错误的解释按界面语言渲染成 error.explain_text（T37 P3）
+    Failed = lg_store:new_id(),
+    ok = lg_store:record((Log(Failed, <<"someone">>))#{status => 400,
+                                             error => #{kind => client, message => <<"prompt is too long">>, upstream_status => 400,
+                                                        explain => [#{key => <<"too_long">>, args => #{model => <<"m">>}}]}}, undefined),
+    ok = lg_store:flush(),
+    {200, #{<<"error">> := #{<<"upstream_status">> := 400, <<"explain_text">> := [<<"请求超出 m 的上下文窗口"/utf8, _/binary>>]}}} =
+        api(Ctx, A, <<"GET">>, <<"/api/logs/", Failed/binary>>),
+    {200, #{<<"error">> := #{<<"explain_text">> := [<<"the request is longer than the context window of m", _/binary>>]}}} =
+        api(Ctx, A, <<"GET">>, <<"/api/logs/", Failed/binary, "?lang=en">>).
 
 alerts(#{admin := A} = Ctx) ->
     {400, #{<<"error">> := #{<<"message">> := <<"Missing field: url">>}}} =

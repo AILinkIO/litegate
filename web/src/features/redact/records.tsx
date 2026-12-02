@@ -162,7 +162,7 @@ export function Overview({ types }: { types: RedactType[] }) {
           setFlowTo(v as RedactFlows['to'])
           setFlowFilter(null)
           setFilters({ keyId: '', cred: '', upstream: '' })
-        }} options={[{ value: 'credential', label: t('上游凭证') }, { value: 'model', label: t('上游模型') }]} />
+        }} options={[{ value: 'credential', label: t('上游凭证@@flow') }, { value: 'model', label: t('上游模型') }]} />
         {flowFilter && (
           <Button variant='ghost' size='sm' onClick={() => {
             setFlowFilter(null)
@@ -257,9 +257,9 @@ function FlowChart({ flows, keyLabel, toLabel, onSelect }: {
         formatter: (p: Record<string, unknown>) => {
           if (p.dataType === 'edge') {
             const d = p.data as RedactFlowLink
-            return `${label(d.from)} → ${label(d.to)}：${fmtInt(d.total)}`
+            return t('{from} → {to}：{n}', { from: label(d.from), to: label(d.to), n: fmtInt(d.total) })
           }
-          return `${label(String(p.name))}：${fmtInt(Number(p.value))}`
+          return t('{name}：{n}', { name: label(String(p.name)), n: fmtInt(Number(p.value)) })
         },
         extraCssText: 'border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);',
       },

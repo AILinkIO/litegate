@@ -328,6 +328,7 @@ export default {
   '凭证 / 上游模型': 'Credential / upstream model',
   '限制': 'Restriction',
   '上游原话': 'Upstream message',
+  '说明：{text}': 'Why: {text}',
   '学到时间': 'Learned at',
   '清除': 'Clear',
   '清除@@inline': 'clear',

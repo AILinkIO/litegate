@@ -15,6 +15,11 @@
 控制台支持按时间、路由、API Key、用户、客户端和失败状态过滤。开启消息存储后，
 详情视图会显示路由决策和对话内容。
 
+失败请求的 `error` 还记着上游的原话（`message`）、上游的状态码与错误码（`upstream_status`、`code`）、
+上游请求 ID（`request_id`），以及按界面语言渲染的解释（`explain`）。开着运行参数 `error_explain` 时，
+客户端收到的上游错误也是两行：首行 `upstream: <上游原话> (HTTP …, code …, request id …)`，
+第二行 `litegate: <解释与建议>`，详见[配置 › 上游报错解释](configuration.md#上游报错解释)。
+
 ## 用量和费用
 
 token 用量会归一化成提示、缓存读、缓存写、推理和输出 token，再按小时汇总到 API Key、用户、路由、

@@ -5,6 +5,34 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.6.0 — 2026-12-02
+
+### Added
+
+- **Upstream error explanations** (T37 P1, design D10, after magpie): an upstream error the client receives is written in two lines,
+  first `upstream: <the upstream's words> (HTTP 403, code …, request id …)`, then `litegate: <explanation and what to do>`.
+  An upstream error body in the client's own protocol only has its `error.message` changed; every other field is kept.
+  - **Context-length errors are rewritten the way the client's protocol says them**: OpenAI / Responses get 400 + `invalid_request_error` +
+    `context_length_exceeded`, Anthropic gets 400 + `invalid_request_error` with `prompt is too long` in the message, so Claude Code, Codex and others
+    compact and retry instead of failing the turn.
+  - Network errors (unresolvable domain, connection refused, untrusted certificate, a peer that doesn't speak TLS, closed before replying, connect timeout),
+    the staged timeouts, and a web page / Cloudflare challenge / empty reply from the upstream are said as a sentence you can act on instead of an
+    Erlang error term (the original text follows in parentheses).
+  - Error frames after a stream has opened carry the explanation too, with an error type by category (it was always `api_error`).
+  - Explanations follow the request's `Accept-Language` (`zh*` gives Chinese, anything else English).
+  - Settings `error_explain` (on by default; off forwards errors as they came) and `error_show_credential` (off by default: the first line starts
+    with `upstream`, keeping credential names from clients).
+  - (P2) Explanations for an exhausted balance, a used-up quota (with its reset time), a model not served, a region restriction, rate limiting
+    (with seconds), a busy upstream, a body too large and a retired model; GLM Coding Plan / MiniMax are said precisely by error code.
+  - (P2) When every fallback failed, one line per candidate follows (at most 4); a route with no available target (503) says why.
+  - (P3) Request logs keep the explanation (stored by key, rendered in the console's language) and the upstream status / error code / request id;
+    log details show the upstream's words (copyable), its codes and the explanation apart, and the routing narrative adds a "Why" line after the error.
+
+### ⚠ Breaking changes
+
+- **An upstream rejecting the credential (401 / 403) now reaches the client as 502 + `api_error`** (it was passed on as 401 / 403): a client
+  seeing 401 takes its own API key for invalid. litegate's own authentication failures are still 401; turn `error_explain` off for the old behavior.
+
 ## 1.5.1 — 2026-12-01
 
 ### Changed

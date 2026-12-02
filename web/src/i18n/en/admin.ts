@@ -42,6 +42,10 @@ export default {
   'models.dev 数据地址': 'models.dev data URL',
   '自动同步模型目录的间隔（毫秒），0 为不自动同步': 'Model catalog auto-sync interval (ms); 0 disables auto-sync',
   '上游连接超时（毫秒）': 'Upstream connect timeout (ms)',
+  '上游报错解释：客户端收到的上游错误首行是上游原话与编号，第二行 litegate: 给出解释与建议；上下文超长改成客户端协议认的写法（客户端会压缩后重试）。关闭后原样转发上游错误':
+    'Explain upstream errors: the first line of an upstream error the client receives is the upstream\'s own words with its codes, the second line (litegate:) explains it and says what to do; context-length errors are rewritten the way the client\'s protocol says them (the client compacts and retries). Off forwards upstream errors as they came',
+  '上游报错首行的前缀写凭证名（关闭时写 upstream，不向客户端暴露凭证名）':
+    'Name the credential at the start of an upstream error (off writes upstream, keeping credential names from clients)',
   '等待上游响应 / 流式数据的超时（毫秒）': 'Timeout waiting for upstream response / stream data (ms)',
   '出站请求（上游调用、额度查询、目录同步等）的 User-Agent；凭证自定义请求头里已有 User-Agent 时以凭证为准；留空不发送':
     'User-Agent for outbound requests (upstream calls, quota queries, catalog sync, etc.); a User-Agent in a credential\'s custom headers takes precedence; empty sends none',

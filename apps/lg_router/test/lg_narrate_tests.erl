@@ -51,6 +51,12 @@ error_and_cache_test() ->
             error => #{kind => server, message => <<"Upstream returned HTTP 503">>}},
     [{info, _}, {error, E}] = texts(Err),
     ?assertEqual(<<"minimax-a（m）返回服务端错误，客户端收到 503：Upstream returned HTTP 503"/utf8>>, E),
+    %% 带解释的错误：错误行后跟一行说明（T37 P3）
+    Exp = Err#{error => #{kind => server, message => <<"Overloaded">>,
+                          explain => [#{key => <<"busy">>, args => #{}}]}},
+    ?assertMatch([{info, _}, {error, _}, {muted, <<"说明：上游繁忙，不是额度问题：稍后重试"/utf8>>}], texts(Exp)),
+    ?assertMatch([_, _, #{tone := muted, text := <<"Why: The upstream is busy, not out of quota: retry later">>}],
+                 lg_narrate:lines(Exp, en)),
     Hit = #{route => <<"gpt">>, status => 200, cache_hit => true, saved_usd => 0.5},
     ?assertMatch([{info, _}, {ok, <<"命中响应缓存，没有访问上游，节省 $0.50"/utf8>>}], texts(Hit)),
     %% 同一轮沿用判定、意图判断失败

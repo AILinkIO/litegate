@@ -8,8 +8,8 @@
 %% 5xx 一律是 server（中转站的「负载已达上限」说的是负载），只有上游明确的额度错误码才算 quota。
 -module(lg_llm_error).
 
--export([classify/1, retryable/1, to_client/3, render/4]).
--export([reset_at/2]).
+-export([classify/1, retryable/1, to_client/3, to_client/4, render/4, render/5]).
+-export([reset_at/2, normalize/1, type_of/2]).
 
 %% client_closed：客户端在网关拿到上游回复前断开（T20，网关内部产生，status 499，不回退）
 -type kind() :: rate_limit | credit | quota | unserved | concurrency | server | auth | client | timeout | network | internal
@@ -22,6 +22,9 @@
                    retry_after_ms := non_neg_integer() | undefined,
                    sent => map(),                       %% 内部学习用：本次已发给上游的请求体（离开 lg_provider 前移除）
                    reset_at => non_neg_integer() | undefined,
+                   %% 网关自己产生的错误的原因，给 lg_llm_explain 写解释（T37）：
+                   %% {network, connect | request, Reason}、{timeout, first_byte | idle | total | response}、{page, empty | cloudflare | html | other}
+                   cause => term(),
                    upstream := #{status := pos_integer(), headers := list(),
                                  body := binary()} | undefined}.
 -export_type([error/0, kind/0]).
@@ -46,23 +49,25 @@ classify({not_api_reply, Body}) ->
                   N when N > 200 -> <<(binary:part(Body, 0, 200))/binary, "...">>;
                   _ -> Body
               end,
-    mk(server, 502, <<"Upstream returned a non-API response: ", (sanitize(Snippet))/binary>>, true);
+    (mk(server, 502, <<"Upstream returned a non-API response: ", (sanitize(Snippet))/binary>>, true))#{
+        cause => {page, lg_llm_explain:page_cause(Body)}};
 classify(timeout) ->
-    mk(timeout, 504, <<"Upstream timeout">>, true);
+    (mk(timeout, 504, <<"Upstream timeout">>, true))#{cause => {timeout, response}};
 %% 开流后的分级超时（lg_http）：仍按 timeout 处理（可回退；开流后由错误帧结束）
 classify({timeout, first_byte}) ->
-    mk(timeout, 504, <<"Upstream timeout (no data after response headers)">>, true);
+    (mk(timeout, 504, <<"Upstream timeout (no data after response headers)">>, true))#{cause => {timeout, first_byte}};
 classify({timeout, idle}) ->
-    mk(timeout, 504, <<"Upstream stream idle timeout (no data within stream_idle_timeout_ms)">>, true);
+    (mk(timeout, 504, <<"Upstream stream idle timeout (no data within stream_idle_timeout_ms)">>, true))#{
+        cause => {timeout, idle}};
 classify({timeout, total}) ->
-    mk(timeout, 504, <<"Upstream timeout (exceeded the total time limit)">>, true);
+    (mk(timeout, 504, <<"Upstream timeout (exceeded the total time limit)">>, true))#{cause => {timeout, total}};
 %% 响应体 / SSE 事件超过上限：上游异常，换候选多半同样很大，不重试不回退（也不冷却）
 classify({too_large, Max}) ->
     mk(server, 502, fmt("Upstream response too large (limit ~b bytes)", [Max]), false);
 classify({connect_failed, R}) ->
-    mk(network, 502, fmt("Upstream connection failed: ~0p", [R]), true);
+    (mk(network, 502, fmt("Upstream connection failed: ~0p", [R]), true))#{cause => {network, connect, R}};
 classify({request_failed, R}) ->
-    mk(network, 502, fmt("Upstream request failed: ~0p", [R]), true);
+    (mk(network, 502, fmt("Upstream request failed: ~0p", [R]), true))#{cause => {network, request, R}};
 classify({bad_response, R}) ->
     mk(server, 502, fmt("Invalid upstream response: ~0p", [R]), true);
 classify({unsupported, What}) ->
@@ -82,15 +87,84 @@ to_client(_Format, true, #{kind := K, upstream := #{status := S, body := B}})
 to_client(Format, _SameProtocol, #{kind := K, status := S, message := M}) ->
     {S, render(Format, S, type_of(Format, K, S), M)}.
 
+%% @doc 同 to_client/3，带上报错解释（T37 / D10，运行参数 error_explain 关闭时即 to_client/3）：
+%% message 写成「上游原话 + 编号」与「litegate: 解释」两行（lg_llm_explain:message/2）；
+%% 同协议 4xx 保留上游错误体的其余字段，只改 error.message（错误体不是客户端协议的形状时按 render 重建）；
+%% 上下文超长改成客户端协议认的写法（OpenAI / Responses：400 + invalid_request_error + context_length_exceeded；
+%% Anthropic：400 + invalid_request_error，message 带 prompt is too long），客户端 agent 据此压缩后重试。
+%% 上游拒绝 litegate 保存的凭证（auth 401 / 403）回给客户端改成 502 + api_error（D10 §9-1）：保留 401 会让客户端以为
+%% 自己的 API Key 失效。
+-spec to_client(openai | anthropic | responses, boolean(), error(), lg_llm_explain:ctx()) -> {pos_integer(), iodata()}.
+to_client(Format, Same, Err, Ctx) ->
+    case lg_llm_explain:enabled() of
+        false -> to_client(Format, Same, Err);
+        true -> explained(Format, Same, Err, Ctx)
+    end.
+
+explained(Format, Same, #{kind := K, status := S0} = Err, Ctx) ->
+    Msg0 = lg_llm_explain:message(Err, Ctx),
+    TooLong = lg_llm_explain:too_long(Err),
+    Msg = case TooLong andalso Format =:= anthropic
+                  andalso binary:match(string:lowercase(Msg0), <<"prompt is too long">>) =:= nomatch of
+              true -> <<"prompt is too long: ", Msg0/binary>>;
+              false -> Msg0
+          end,
+    Status = if TooLong -> 400;
+                K =:= auth -> 502;
+                true -> S0
+             end,
+    Kept = case {Same, Err} of
+               {true, #{upstream := #{body := B}}} when K =:= client; K =:= rate_limit; K =:= credit;
+                                                        K =:= quota; K =:= unserved ->
+                   keep(Format, B, Msg, TooLong);
+               _ -> undefined
+           end,
+    case Kept of
+        undefined when TooLong ->
+            Code = case Format of anthropic -> null; _ -> <<"context_length_exceeded">> end,
+            {Status, render(Format, Status, <<"invalid_request_error">>, Msg, Code)};
+        undefined ->
+            {Status, render(Format, Status, lg_llm_explain:client_type(Format, Err), Msg)};
+        Body ->
+            {Status, Body}
+    end.
+
+%% 上游错误体是客户端协议的形状（{"error": {"message": …}}）时只改 message（超长另改 type / code），其余字段原样
+keep(Format, B, Msg, TooLong) ->
+    try json:decode(B) of
+        #{<<"error">> := #{<<"message">> := M} = E} = J when is_binary(M) ->
+            E1 = E#{<<"message">> => Msg},
+            E2 = case {TooLong, Format} of
+                     {false, _} -> E1;
+                     {true, anthropic} -> E1#{<<"type">> => <<"invalid_request_error">>};
+                     {true, _} -> E1#{<<"type">> => <<"invalid_request_error">>,
+                                      <<"code">> => <<"context_length_exceeded">>}
+                 end,
+            json:encode(J#{<<"error">> => E2});
+        _ -> undefined
+    catch
+        error:_ -> undefined
+    end.
+
 -spec render(openai | anthropic | responses, pos_integer(), binary(), binary()) -> iodata().
-render(responses, Status, Type, Message) ->
-    render(openai, Status, Type, Message);
-render(openai, _Status, Type, Message) ->
+render(Format, Status, Type, Message) ->
+    render(Format, Status, Type, Message, null).
+
+%% @doc 同 render/4，OpenAI / Responses 的 error.code 为 Code（Anthropic 的错误体没有 code）。
+-spec render(openai | anthropic | responses, pos_integer(), binary(), binary(), binary() | null) -> iodata().
+render(responses, Status, Type, Message, Code) ->
+    render(openai, Status, Type, Message, Code);
+render(openai, _Status, Type, Message, Code) ->
     json:encode(#{<<"error">> => #{<<"message">> => Message, <<"type">> => Type,
-                                   <<"code">> => null, <<"param">> => null}});
-render(anthropic, _Status, Type, Message) ->
+                                   <<"code">> => Code, <<"param">> => null}});
+render(anthropic, _Status, Type, Message, _Code) ->
     json:encode(#{<<"type">> => <<"error">>,
                   <<"error">> => #{<<"type">> => Type, <<"message">> => Message}}).
+
+%% @doc 客户端协议的错误类型（开流后的错误帧按 kind 选类型时用）。
+-spec type_of(openai | anthropic | responses, error()) -> binary().
+type_of(Format, #{kind := K, status := S}) ->
+    type_of(Format, K, S).
 
 %%====================================================================
 %% 内部函数
@@ -128,6 +202,8 @@ kind(Status, Body) ->
        true -> client
     end.
 
+%% @doc 小写、去掉 JSON 冒号两侧空白、附上 \u 转义解码后的文本：按措辞 / 错误码匹配用（lg_llm_explain 同用）。
+-spec normalize(binary()) -> binary().
 normalize(Body) ->
     Text = words_text(Body),
     try iolist_to_binary(re:replace(string:lowercase(Text), "\"\\s*:\\s*", "\":", [global, unicode]))

@@ -135,6 +135,10 @@ defaults() ->
       alert_recover_ms => 60000,
       %% 告警通知文案语言：zh | en
       alert_language => <<"zh">>,
+      %% 上游报错解释（T37）：首行上游原话 + 编号、第二行 litegate: 解释；超长改成客户端协议的写法。false 时原样转发
+      error_explain => true,
+      %% 上游报错首行前缀写凭证名（缺省 false 写 upstream，不暴露凭证名）
+      error_show_credential => false,
       %% /metrics 抓取令牌，非空时要求 Authorization: Bearer <token>
       metrics_token => <<>>,
       %% 控制台登录：false（默认，单机）时控制台与管理 API 无需登录，访问者视为管理员

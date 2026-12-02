@@ -46,6 +46,25 @@
 | `alert_recover_ms` | `60000` | 上游恢复后持续这么久没有再失败才发恢复通知 |
 | `alert_language` | `zh` | 告警通知标题与正文的语言：`zh` 或 `en`，与控制台界面语言无关 |
 
+### 上游报错解释
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `error_explain` | `true` | 客户端收到的上游错误写成两行：首行 `upstream: <上游原话> (HTTP 403, code …, request id …)`（编号只列原话里没有的），第二行 `litegate: <解释与建议>`（没有解释时不加）。上下文超长改成客户端协议认的写法：OpenAI / Responses 为 400 + `invalid_request_error` + `context_length_exceeded`，Anthropic 为 400 + `invalid_request_error` 且 message 带 `prompt is too long`，客户端会压缩后重试。同协议的上游错误体其余字段原样保留，只改 `error.message`。网络、超时、上游回网页等网关自己的错误写成 `litegate: <解释> (<原信息>)`。`false` 时原样转发上游错误 |
+| `error_show_credential` | `false` | 首行前缀写凭证名；缺省写 `upstream`，不向客户端暴露凭证名 |
+
+解释的语言跟请求头 `Accept-Language`：首选语言以 `zh` 开头为中文，其余与没带为英文。
+
+开着 `error_explain` 时还有：
+
+- **上游拒绝凭证（401 / 403）回给客户端是 502 + `api_error`**，第二行说明被拒的是 litegate 保存的上游凭证、不是客户端的 API Key
+  （原来原样回 401，客户端会以为自己的 Key 失效）；
+- 余额不足、套餐额度用完（带重置时刻，按 `timezone_offset_min` 写本地时间）、该上游不提供这个模型、出口地区受限、限流（带
+  `Retry-After` 秒数）、上游繁忙、请求体过大、上游宣告模型下线各有一句解释；GLM Coding Plan（1308 / 1310 / 1113）与 MiniMax（2056 / 1008）
+  按错误码给出更具体的说法；
+- 回退全部失败时，后面附上每个候选一行原因（最多 4 行，`error_show_credential` 打开时写凭证名）；
+- 路由没有可用目标（503）时说明是目标都已禁用或被上游宣告下线。
+
 监听器空闲超时固定为 `upstream_timeout_ms + 60s`（发送数据也会重置计时），不单独配置：HTTP/1.1 请求之间的
 keep-alive 空闲由 cowboy 的 `request_timeout`（5s）管理，HTTP/2 的空闲计时是整条连接级别的，必须高于上游超时。
 

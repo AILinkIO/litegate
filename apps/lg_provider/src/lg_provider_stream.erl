@@ -5,7 +5,7 @@
 
 -include_lib("lg_core/include/lg_core.hrl").
 
--export([stream_open/3, stream_next/1, stream_abort/1, stream_set_idle/2, stream_output_started/1, error_frame/2]).
+-export([stream_open/3, stream_next/1, stream_abort/1, stream_set_idle/2, stream_output_started/1, error_frame/2, error_frame/3]).
 
 -type format() :: openai | anthropic | responses.
 -type target() :: map().
@@ -177,12 +177,31 @@ stream_next(#stream{http = Http, timeout = Timeout, idle = Idle} = S) ->
             stream_failed(S, Reason)
     end.
 
-%% 开流后上游失败（含分级超时、SSE 事件超限）：以客户端格式的错误帧结束
+%% 开流后上游失败（含分级超时、SSE 事件超限）：以客户端格式的错误帧结束。
+%% 帧里的 message 带报错解释（T37，语言取 HTTP 处理进程记下的 lg_llm_explain:current_lang/0），type 按 kind；
+%% error_explain 关闭时同原来（api_error + 原 message）。结果里记原 message。
 stream_failed(S, Reason) ->
     #{message := Msg} = E = lg_llm_error:classify(Reason),
     {_, Result} = finish_all(S),
-    {done, [error_frame(S#stream.client, Msg)],
-     Result#{error => #{<<"message">> => Msg, <<"kind">> => maps:get(kind, E)}}}.
+    Frame = case lg_llm_explain:enabled() of
+                true ->
+                    Ctx = #{lang => lg_llm_explain:current_lang(), host => stream_host(S#stream.http)},
+                    error_frame(S#stream.client, lg_llm_explain:client_type(S#stream.client, E),
+                                lg_llm_explain:message(E, Ctx));
+                false ->
+                    error_frame(S#stream.client, Msg)
+            end,
+    {done, [Frame], Result#{error => #{<<"message">> => Msg, <<"kind">> => maps:get(kind, E)}}}.
+
+stream_host(#{url := Url}) ->
+    try uri_string:parse(Url) of
+        #{host := H, port := P} -> <<(iolist_to_binary(H))/binary, $:, (integer_to_binary(P))/binary>>;
+        #{host := H} -> iolist_to_binary(H);
+        _ -> undefined
+    catch _:_ -> undefined
+    end;
+stream_host(_) ->
+    undefined.
 
 %% @doc 是否已向客户端输出首个实际内容（TTFT 计时点）。
 -spec stream_output_started(#stream{}) -> boolean().
@@ -281,13 +300,18 @@ think_event(Raw, J, T) ->
 
 %% @doc 客户端格式的错误帧（开流后失败时结束流）。
 -spec error_frame(format(), binary()) -> iodata().
-error_frame(responses, Msg) ->
+error_frame(F, Msg) ->
+    error_frame(F, <<"api_error">>, Msg).
+
+%% @doc 同 error_frame/2，错误类型为 Type（OpenAI / Anthropic 的 error.type；Responses 的 error 事件 code 固定 upstream_error）。
+-spec error_frame(format(), binary(), binary()) -> iodata().
+error_frame(responses, _Type, Msg) ->
     lg_sse:encode(<<"error">>, json:encode(#{<<"type">> => <<"error">>, <<"code">> => <<"upstream_error">>,
                                              <<"message">> => Msg}));
-error_frame(openai, Msg) ->
-    lg_sse:encode(lg_llm_error:render(openai, 502, <<"api_error">>, Msg));
-error_frame(anthropic, Msg) ->
-    lg_sse:encode(<<"error">>, lg_llm_error:render(anthropic, 502, <<"api_error">>, Msg)).
+error_frame(openai, Type, Msg) ->
+    lg_sse:encode(lg_llm_error:render(openai, 502, Type, Msg));
+error_frame(anthropic, Type, Msg) ->
+    lg_sse:encode(<<"error">>, lg_llm_error:render(anthropic, 502, Type, Msg)).
 
 %% OpenAI 客户端显式要求 usage 块时才转发；Anthropic 客户端的用量在事件里，总是保留
 client_wants_usage(openai, #{<<"stream_options">> := #{<<"include_usage">> := true}}) -> true;

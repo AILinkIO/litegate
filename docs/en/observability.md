@@ -15,6 +15,11 @@ is likewise recorded as 499 and billed for actual usage. A streaming request tha
 The console can filter by time, route, API key, user, client and failure status. With message storage enabled,
 the detail view shows the routing decision and the conversation.
 
+For failed requests, `error` also keeps the upstream's own words (`message`), its status and error codes
+(`upstream_status`, `code`), its request ID (`request_id`) and the explanation rendered in the console's language (`explain`).
+With the `error_explain` setting on, the client sees the same two lines: `upstream: <the upstream's words> (HTTP …, code …, request id …)`
+and `litegate: <explanation and what to do>` — see [Configuration › Upstream error explanations](configuration.md#upstream-error-explanations).
+
 ## Usage and cost
 
 Token usage is normalized into prompt, cache read, cache write, reasoning and output tokens, then rolled up hourly by API key, user, route,

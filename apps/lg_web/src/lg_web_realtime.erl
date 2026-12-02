@@ -9,6 +9,7 @@
 -export([websocket_handle/2, websocket_info/2, terminate/3]).
 
 init(Req0, State) ->
+    lg_llm_explain:put_lang(lg_llm_explain:lang(cowboy_req:header(<<"accept-language">>, Req0))),
     case cowboy_req:method(Req0) of
         <<"POST">> -> create(Req0, State);
         <<"GET">> -> sideband(Req0, State);

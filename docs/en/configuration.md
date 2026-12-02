@@ -46,6 +46,25 @@ For the remaining parameters, their defaults, validation rules and descriptions,
 | `alert_recover_ms` | `60000` | A recovery notification is sent only after the upstream has gone this long without failing again |
 | `alert_language` | `zh` | Language of alert notification titles and bodies: `zh` or `en`, independent of the console UI language |
 
+### Upstream error explanations
+
+| Parameter | Default | Description |
+|---|---|---|
+| `error_explain` | `true` | An upstream error the client receives is written in two lines: first `upstream: <the upstream's words> (HTTP 403, code …, request id …)` (only the codes its words don't already say), then `litegate: <explanation and what to do>` (left out when there is none). Context-length errors are rewritten the way the client's protocol says them: OpenAI / Responses get 400 + `invalid_request_error` + `context_length_exceeded`, Anthropic gets 400 + `invalid_request_error` with `prompt is too long` in the message, so the client compacts and retries. An upstream error body in the client's own protocol keeps every other field; only `error.message` changes. The gateway's own errors (network, timeouts, a web page instead of an API reply) read `litegate: <explanation> (<original message>)`. `false` forwards upstream errors as they came |
+| `error_show_credential` | `false` | Start the first line with the credential's name; by default it says `upstream`, keeping credential names from clients |
+
+Explanations follow the request's `Accept-Language`: Chinese when the first language starts with `zh`, English otherwise or when it is absent.
+
+With `error_explain` on, also:
+
+- **An upstream that rejects the credential (401 / 403) reaches the client as 502 + `api_error`**, its second line saying it was litegate's stored
+  upstream credential that was refused, not the client's API key (before, the 401 was passed on and clients took their own key for invalid);
+- an exhausted balance, a used-up plan quota (with its reset time, in local time by `timezone_offset_min`), a model this upstream doesn't serve,
+  a region restriction, rate limiting (with the `Retry-After` seconds), a busy upstream, a request body too large and a model the upstream retired
+  each get a sentence; GLM Coding Plan (1308 / 1310 / 1113) and MiniMax (2056 / 1008) are said more precisely by their error codes;
+- when every fallback failed, one line per candidate follows (at most 4; with `error_show_credential` on they name the credential);
+- a route with no available target (503) says its targets are all disabled or retired by their upstream.
+
 The listener idle timeout is fixed at `upstream_timeout_ms + 60s` (sending data also resets it) and is not configurable on its own: idle keep-alive time between
 HTTP/1.1 requests is governed by cowboy's `request_timeout` (5s), while HTTP/2 idle timing is per connection and must exceed the upstream timeout.
 

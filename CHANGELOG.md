@@ -5,6 +5,29 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.6.0 — 2026-12-02
+
+### 新增
+
+- **上游报错解释**（T37 P1，设计 D10，参考 magpie）：客户端收到的上游错误写成两行——首行 `upstream: <上游原话> (HTTP 403, code …, request id …)`，
+  第二行 `litegate: <解释与建议>`。同协议的上游错误体只改 `error.message`，其余字段原样。
+  - **上下文超长改成客户端协议认的写法**：OpenAI / Responses 为 400 + `invalid_request_error` + `context_length_exceeded`，
+    Anthropic 为 400 + `invalid_request_error`、message 带 `prompt is too long`，Claude Code / Codex 等会压缩后重试，不再整轮失败。
+  - 网络错误（解析不到域名、拒绝连接、证书不受信任、对端不讲 TLS、没回复就断开、连接超时）、分级超时、上游回网页 / Cloudflare 验证页 / 空响应，
+    不再输出 Erlang 错误 term，而是一句能照着做的话（原信息附在括号里）。
+  - 开流后的错误帧同样带解释，错误类型按分类（原来固定 `api_error`）。
+  - 解释语言跟请求头 `Accept-Language`（`zh*` 为中文，其余为英文）。
+  - 运行参数 `error_explain`（缺省开，关掉即原样转发）、`error_show_credential`（缺省关：首行前缀写 `upstream`，不暴露凭证名）。
+  - （P2）余额、额度（带重置时刻）、不提供该模型、地域限制、限流（带秒数）、繁忙、请求体过大、模型下线各有解释；GLM Coding Plan / MiniMax 按错误码细说。
+  - （P2）回退全部失败时附每个候选一行原因（最多 4 行）；路由没有可用目标（503）时说明原因。
+  - （P3）请求日志记下解释（按 key 存，显示时按界面语言渲染）与上游状态码 / 错误码 / request id；日志详情把上游原话（可复制）、编号与说明分开显示，
+    路由决策叙述在错误行后多一行「说明」。
+
+### ⚠ 破坏性变更
+
+- **上游拒绝凭证（401 / 403）回给客户端改为 502 + `api_error`**（原来原样回 401 / 403）：客户端看到 401 会以为自己的 API Key 失效。
+  依赖 401 判断「litegate Key 无效」的脚本不受影响（litegate 自己的鉴权失败仍是 401）；需要旧行为时关掉 `error_explain`。
+
 ## 1.5.1 — 2026-12-01
 
 ### 变更

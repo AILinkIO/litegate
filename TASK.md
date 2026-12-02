@@ -124,6 +124,14 @@
 |---|---|---|---|---|
 | [T36](tasks/T36-redaction-center.md) | 脱敏中心：P1 设置与自定义类型、P2 记录与总览、P3 保留密钥格式 | 完成（v1.5.0） | beamai_extra v2.5.0（P0） | P1 3 天、P2 2 天、P3 1.5 天 |
 
+## 上游报错解释（2026-12-01，设计：[D10](designs/D10-upstream-error-explain.md)）
+
+参考 magpie：上游原话一行 + `litegate:` 解释一行，超长改成客户端协议的写法，网络错误翻成人话，回退全部失败时汇总。
+
+| ID | 任务 | 状态 | 依赖 | 预估 |
+|---|---|---|---|---|
+| [T37](tasks/T37-upstream-error-explain.md) | 上游报错解释：P1 格式 + 超长改写 + 网络 / 网页、P2 其余分类 + 401/403 改 502 + 失败汇总、P3 控制台 | 完成（v1.6.0） | — | P1 1.5 天、P2 1 天、P3 0.5 天 |
+
 ## 通用完成标准（所有任务）
 
 - `rebar3 eunit`、`rebar3 xref`、`rebar3 dialyzer` 全绿；涉及前端时 `npm test` 全绿；

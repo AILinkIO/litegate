@@ -1,9 +1,12 @@
 import { Link } from '@tanstack/react-router'
+import { Copy } from 'lucide-react'
+import { toast } from 'sonner'
 import { clientLabel, seg, type LogEntry } from '@/lib/api'
 import { fmtCost, fmtMs, fmtTime, fmtTokens } from '@/lib/format'
 import { useNames } from '@/lib/names'
 import { useGet } from '@/lib/query'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Narrative } from '@/components/narrative'
@@ -14,6 +17,41 @@ import { affinityLabel, contentText, ENDPOINT } from './parts-model'
 import { t, tk } from '@/i18n'
 
 const NER_STATUS = { off: tk('未参与'), ok: tk('已参与'), timeout: tk('超时，只按规则'), error: tk('出错，只按规则') } as const
+
+/** 错误：上游错误把原话（可复制）、编号与解释分开显示；网关自己的错误照旧一行 */
+function ErrorDetail({ error }: { error: NonNullable<LogEntry['error']> }) {
+  const words = error.message ?? JSON.stringify(error.detail ?? error.kind)
+  const codes = [
+    error.upstream_status != null && `HTTP ${error.upstream_status}`,
+    error.code != null && `code ${error.code}`,
+    error.request_id && `request id ${error.request_id}`,
+  ].filter(Boolean).join(' · ')
+  const copy = async () => {
+    await navigator.clipboard.writeText(codes ? `${words} (${codes})` : words)
+    toast.success(t('已复制'))
+  }
+  return (
+    <div className='grid gap-1.5'>
+      {error.upstream_status != null ? (
+        <div className='flex items-start gap-1'>
+          <div className='min-w-0 flex-1 rounded-md border bg-muted/40 px-2 py-1.5'>
+            <div className='text-xs text-muted-foreground'>{t('上游原话')}</div>
+            <div className='font-mono text-[13px] whitespace-pre-wrap text-destructive'>{words}</div>
+            {codes && <div className='mt-0.5 font-mono text-xs text-muted-foreground'>{codes}</div>}
+          </div>
+          <Button variant='ghost' size='icon' aria-label={t('复制')} onClick={copy}><Copy /></Button>
+        </div>
+      ) : (
+        <span className='text-destructive'>{words}</span>
+      )}
+      {!!error.explain_text?.length && (
+        <ul className='grid gap-0.5'>
+          {error.explain_text.map((x) => <li key={x} className='text-muted-foreground'>{t('说明：{text}', { text: x })}</li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 /** 日志详情抽屉：基本信息、路由决策、上下文占用、对话 */
 export function LogSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
@@ -65,7 +103,7 @@ function Detail({ log, names }: { log: LogEntry; names: ReturnType<typeof useNam
         {!!log.tags?.length && (
           <Row label={t('标签')}><div className='flex flex-wrap gap-1'>{log.tags.map((x) => <Badge key={x} variant='muted'>{x}</Badge>)}</div></Row>
         )}
-        {log.error && <Row label={t('错误')}><span className='text-destructive'>{log.error.message ?? JSON.stringify(log.error.detail ?? log.error.kind)}</span></Row>}
+        {log.error && <Row label={t('错误')}><ErrorDetail error={log.error} /></Row>}
         <Row label={t('结束原因')}>{log.finish_reason ?? '—'}{log.loop_detected && <Badge variant='warning' className='ms-2'>{t('复读，提前结束')}</Badge>}</Row>
         {log.usage && log.format === 'images' && <Row label={t('图片')}>{t('{n} 张', { n: log.usage.images ?? 0 })}</Row>}
         {log.usage && log.format === 'speech' && <Row label={t('字符数')}>{fmtTokens(log.usage.chars ?? 0)}</Row>}

@@ -16,6 +16,7 @@ web_test_() ->
               ?_test(unknown_and_forbidden(Ctx)),
               ?_test(openai_sync_with_fallback(Ctx)),
               ?_test(client_error_not_retried(Ctx)),
+              ?_test(upstream_error_explained(Ctx)),
               ?_test(quota_cools_credential(Ctx)),
               ?_test(concurrency_limit(Ctx)),
               ?_test(session_affinity(Ctx)),
@@ -374,6 +375,14 @@ stream_hold_keepalive(#{key := K} = Ctx) ->
                            Stream#{<<"max_tokens">> => 10}),
     {Evs2, _} = lg_sse:parse(Sse2),
     ?assertMatch([#{event := <<"error">>}], Evs2),
+    %% 错误帧带上游原话与编号，回退全部失败时附各候选原因（T37）
+    [#{data := D2}] = Evs2,
+    ?assertEqual(#{<<"type">> => <<"error">>,
+                   <<"error">> => #{<<"type">> => <<"api_error">>,
+                                    <<"message">> => <<"upstream: y (HTTP 500)\n"
+                                                       "litegate: tried 2 upstreams of model `gpt`, none answered:\n"
+                                                       "- #1 upstream error: x\n"
+                                                       "- #2 upstream error: y">>}}, json:decode(D2)),
     ?assertMatch(#{status := 500}, wait_log(proplists:get_value(<<"x-request-id">>, H2))),
     application:unset_env(lg_core, stream_hold_ms),
     application:unset_env(lg_core, keepalive_ms).
@@ -603,9 +612,54 @@ client_error_not_retried(#{key := K} = Ctx) ->
                                          <<"param">> => <<"temperature">>}}),
     lg_mock_upstream:expect({json, 400, #{}, Err}),
     {400, _, B} = post(Ctx, <<"/v1/chat/completions">>, K, chat(<<"gpt">>)),
-    %% 同协议：上游错误体原样返回
-    ?assertEqual(iolist_to_binary(Err), B),
-    ?assertEqual([<<"up-1">>], upstream_models()).
+    %% 同协议：上游错误体其余字段原样，message 带上游原话与编号（T37）
+    ?assertEqual(#{<<"error">> => #{<<"message">> => <<"upstream: bad param (HTTP 400)">>,
+                                    <<"type">> => <<"invalid_request_error">>, <<"param">> => <<"temperature">>}},
+                 json:decode(B)),
+    ?assertEqual([<<"up-1">>], upstream_models()),
+    %% error_explain 关闭：原样返回
+    reset_upstream(),
+    application:set_env(lg_core, error_explain, false),
+    lg_config:invalidate_all(),
+    lg_mock_upstream:expect({json, 400, #{}, Err}),
+    {400, _, B2} = post(Ctx, <<"/v1/chat/completions">>, K, chat(<<"gpt">>)),
+    application:unset_env(lg_core, error_explain),
+    lg_config:invalidate_all(),
+    ?assertEqual(iolist_to_binary(Err), B2).
+
+%% 上游报错解释（T37 P1）：超长改成客户端协议的写法，解释语言跟 Accept-Language
+upstream_error_explained(#{key := K} = Ctx) ->
+    TooLong = json:encode(#{<<"error">> => #{<<"message">> => <<"This model's maximum context length is 128000 tokens.">>,
+                                             <<"type">> => <<"invalid_request_error">>}}),
+    %% 同协议 OpenAI：补上 context_length_exceeded，第二行英文解释
+    reset_upstream(),
+    lg_mock_upstream:expect({json, 400, #{}, TooLong}),
+    {400, H1, B} = post(Ctx, <<"/v1/chat/completions">>, K, chat(<<"gpt">>)),
+    %% 日志里记解释与上游状态码（P3）
+    ?assertMatch(#{error := #{upstream_status := 400, explain := [#{key := <<"too_long">>, args := #{model := <<"up-1">>}}]}},
+                 wait_log(proplists:get_value(<<"x-request-id">>, H1))),
+    #{<<"error">> := #{<<"code">> := <<"context_length_exceeded">>, <<"type">> := <<"invalid_request_error">>,
+                       <<"message">> := M}} = json:decode(B),
+    ?assertMatch(<<"upstream: This model's maximum context length is 128000 tokens. (HTTP 400)\nlitegate: the request is longer than the context window of up-1", _/binary>>, M),
+    ?assertEqual([<<"up-1">>], upstream_models()),
+    %% Anthropic 客户端（跨协议）：message 以 prompt is too long 开头，中文解释
+    reset_upstream(),
+    lg_mock_upstream:expect({json, 413, #{}, TooLong}),
+    {400, _, B2} = post(Ctx, <<"/v1/messages">>, [{<<"x-api-key">>, K}, {<<"accept-language">>, <<"zh-CN,zh;q=0.9">>}], K,
+                        (chat(<<"gpt">>))#{<<"max_tokens">> => 10}),
+    #{<<"type">> := <<"error">>, <<"error">> := #{<<"type">> := <<"invalid_request_error">>, <<"message">> := M2}} = json:decode(B2),
+    ?assertMatch(<<"prompt is too long: upstream: This model's", _/binary>>, M2),
+    ?assertNotEqual(nomatch, binary:match(M2, <<"\nlitegate: 请求超出 up-1 的上下文窗口"/utf8>>)),
+    %% 上游凭证被拒（P2）：两个目标都 401 → 回给客户端 502 + api_error，不是 401；附两个候选的原因
+    reset_upstream(),
+    Denied = json:encode(#{<<"error">> => #{<<"message">> => <<"invalid api key">>, <<"type">> => <<"authentication_error">>}}),
+    lg_mock_upstream:expect({json, 401, #{}, Denied}),
+    lg_mock_upstream:expect({json, 401, #{}, Denied}),
+    {502, _, B3} = post(Ctx, <<"/v1/chat/completions">>, K, chat(<<"gpt">>)),
+    lg_cooldown:clear(),
+    #{<<"error">> := #{<<"type">> := <<"api_error">>, <<"message">> := M3}} = json:decode(B3),
+    ?assertMatch(<<"upstream: invalid api key (HTTP 401)\nlitegate: the upstream rejected the credential litegate holds for it, not your API key", _/binary>>, M3),
+    ?assertNotEqual(nomatch, binary:match(M3, <<"\n- #2 credential rejected by the upstream: invalid api key">>)).
 
 anthropic_client_stream_to_openai(#{key := K} = Ctx) ->
     reset_upstream(),
@@ -1515,12 +1569,12 @@ systemone(#{key := K, c1 := C1, c2 := C2} = Ctx) ->
     ?assertMatch([#{body := #{<<"model">> := <<"dec-m">>}}, #{body := #{<<"model">> := <<"dec-b">>}}],
                  lg_mock_upstream:requests()),
     ?assertMatch(#{attempts := 2, upstream_model := <<"dec-b">>}, wait_log(proplists:get_value(<<"x-request-id">>, H2))),
-    %% 上游 4xx：不重试，透传给客户端
+    %% 上游 4xx：不重试，透传给客户端（message 带上游原话与编号，T37）
     lg_cooldown:clear(),
     reset_upstream_keep_cooldown(),
     lg_mock_upstream:expect({json, 400, #{}, #{<<"error">> => #{<<"message">> => <<"questions required">>}}}),
     {400, _, B3} = post(Ctx, <<"/v1/systemone">>, K, Req),
-    ?assertMatch(#{<<"error">> := #{<<"message">> := <<"questions required">>}}, json:decode(B3)),
+    ?assertMatch(#{<<"error">> := #{<<"message">> := <<"upstream: questions required (HTTP 400)">>}}, json:decode(B3)),
     ?assertEqual(1, length(lg_mock_upstream:requests())),
     %% 只有 anthropic 协议目标的路由：不支持
     {400, _, _} = post(Ctx, <<"/v1/systemone">>, K, Req#{<<"model">> => <<"claude">>}),

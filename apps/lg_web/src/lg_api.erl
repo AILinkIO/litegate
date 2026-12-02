@@ -227,7 +227,7 @@ handle(<<"GET">>, [<<"logs">>, Id], User, Req) ->
                                 logger:warning("narrate ~s failed: ~p:~p ~p", [Id, C, R, St]),
                                 []
                         end,
-            reply(200, (clean(Log))#{messages => Msgs, narrative => Narrative}, Req);
+            reply(200, (clean(explain_text(Log, lang(Req))))#{messages => Msgs, narrative => Narrative}, Req);
         not_found ->
             not_found(Req)
     end;
@@ -248,7 +248,7 @@ handle(<<"GET">>, [<<"sessions">>, Sid], User, Req) ->
             #{items := Logs, next_cursor := Next} = lg_store:logs(scope(User, #{session => Sid, limit => 500})),
             Lang = lang(Req),
             Narrate = fun(L) -> try lg_narrate:lines(L, Lang) catch _:_ -> [] end end,
-            reply(200, (clean(S))#{<<"logs">> => [(clean(L))#{narrative => Narrate(L)} || L <- lists:reverse(Logs)],
+            reply(200, (clean(S))#{<<"logs">> => [(clean(explain_text(L, Lang)))#{narrative => Narrate(L)} || L <- lists:reverse(Logs)],
                                    <<"truncated">> => Next =/= null}, Req);
         not_found ->
             not_found(Req)
@@ -496,6 +496,12 @@ group(<<"client">>, _) -> client;
 group(G, Req) -> bad_request({invalid, <<"group_by: ", G/binary>>}, Req).
 
 %% 存储里的 Erlang 项转 JSON：元组转数组，undefined 转 null
+%% 日志错误里的解释（T37 P3，按 {Key, Args} 存）按界面语言渲染成 error.explain_text
+explain_text(#{error := #{explain := X} = E} = Log, Lang) ->
+    Log#{error := E#{explain_text => lg_llm_explain:render_stored(X, case Lang of en -> en; _ -> zh end)}};
+explain_text(Log, _) ->
+    Log.
+
 clean(M) when is_map(M) -> maps:map(fun(_, V) -> clean(V) end, M);
 clean(L) when is_list(L) -> [clean(X) || X <- L];
 clean(T) when is_tuple(T) -> [clean(X) || X <- tuple_to_list(T)];

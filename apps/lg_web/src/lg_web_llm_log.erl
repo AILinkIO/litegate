@@ -176,7 +176,13 @@ metrics(Format, Status, #{route := Route} = Out, Result) ->
     end.
 
 %% 请求失败（开流前）或流中途出错
-error_info(#{error := #{kind := K, message := M}}, _) -> #{kind => K, message => M};
+%% 上游 / 网关错误另记解释（{Key, Args}，详情页与叙述按语言渲染）与上游状态码、错误码、request id（T37 P3）
+error_info(#{error := #{kind := K, message := M} = E} = Out, _) ->
+    Extra = try lg_llm_explain:log_info(E, lg_web_llm_error:explain_ctx(Out)) catch _:_ -> #{} end,
+    maps:merge(#{kind => K, message => M}, Extra);
+error_info(#{error := no_available_target} = Out, _) ->
+    #{kind => no_available_target,
+      explain => lg_llm_explain:stored([{no_target, #{route => maps:get(route, Out, undefined)}}])};
 error_info(#{error := E}, _) when is_atom(E) -> #{kind => E};
 error_info(#{error := {rate_limited, R, _, _}}, _) -> #{kind => rate_limited, message => atom_to_binary(R)};
 error_info(#{error := {budget_exceeded, _, _}}, _) -> #{kind => budget_exceeded};

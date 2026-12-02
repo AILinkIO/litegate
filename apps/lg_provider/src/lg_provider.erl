@@ -12,7 +12,7 @@
 
 -include_lib("lg_core/include/lg_core.hrl").
 
--export([chat/3, stream_open/3, stream_next/1, stream_abort/1, stream_set_idle/2, error_frame/2, upstream_request/3,
+-export([chat/3, stream_open/3, stream_next/1, stream_abort/1, stream_set_idle/2, error_frame/2, error_frame/3, upstream_request/3,
          embeddings/2, count_tokens/2, live/2, stream_output_started/1, probe/2, auth_headers/4,
          streamable/1, api_opts/1]).
 
@@ -387,6 +387,7 @@ stream_abort(S) -> lg_provider_stream:stream_abort(S).
 stream_set_idle(S, F) -> lg_provider_stream:stream_set_idle(S, F).
 stream_output_started(S) -> lg_provider_stream:stream_output_started(S).
 error_frame(F, Msg) -> lg_provider_stream:error_frame(F, Msg).
+error_frame(F, Type, Msg) -> lg_provider_stream:error_frame(F, Type, Msg).
 
 %% @doc 发往大模型 API 的同步请求选项（lg_http:request/6）：Target 带等待回调时等待响应头期间每 250ms 调用一次，
 %% 非流式请求借此感知客户端断开（T20）。

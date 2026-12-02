@@ -343,7 +343,9 @@ export interface LogEntry {
   attempts: number
   finish_reason?: string | null
   client_aborted?: boolean
-  error?: { kind: string; message?: string; detail?: unknown }
+  /** 上游错误：message 是上游原话；upstream_status / code / request_id 为上游的编号；explain_text 为按界面语言渲染的解释（T37） */
+  error?: { kind: string; message?: string; detail?: unknown; upstream_status?: number; code?: string | number
+    request_id?: string; explain?: { key: string; args: Record<string, unknown> }[]; explain_text?: string[] }
   messages?: { request: Record<string, unknown>; response: string } | null
   score?: number
   session?: string

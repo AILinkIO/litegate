@@ -306,9 +306,9 @@ result(L, #{error := E, status := S} = Log, Name) when E =/= undefined ->
                        [] -> kind_head(K);
                        _ -> [Last, <<" ">>, kind_text(en, K)]
                    end,
-            [line(error, [Head, <<"; the client received ">>, integer_to_binary(S), Msg])];
+            [line(error, [Head, <<"; the client received ">>, integer_to_binary(S), Msg]) | explain_lines(L, E)];
         zh ->
-            [line(error, [Last, kind_text(zh, K), <<"，客户端收到 "/utf8>>, integer_to_binary(S), Msg])]
+            [line(error, [Last, kind_text(zh, K), <<"，客户端收到 "/utf8>>, integer_to_binary(S), Msg]) | explain_lines(L, E)]
     end;
 result(L, #{credential := C} = Log, Name) ->
     Usage = case maps:get(usage, Log, undefined) of
@@ -531,6 +531,16 @@ usd(X) -> [<<"$">>, float_to_binary(float(X), [{decimals, 2}])].
 to_bin(A) when is_atom(A) -> atom_to_binary(A);
 to_bin(B) when is_binary(B) -> B;
 to_bin(_) -> <<"undefined">>.
+
+%% 错误的解释（T37 P3：日志里按 {Key, Args} 存，这里按语言渲染），跟在错误行后
+explain_lines(L, #{explain := X}) ->
+    [line(muted, [case L of en -> <<"Why: ">>; zh -> <<"说明："/utf8>> end, upper_first(T)])
+     || T <- lg_llm_explain:render_stored(X, L)];
+explain_lines(_, _) ->
+    [].
+
+upper_first(<<C, Rest/binary>>) when C >= $a, C =< $z -> <<(C - 32), Rest/binary>>;
+upper_first(T) -> T.
 
 line(Tone, Text) ->
     #{tone => Tone, text => unicode:characters_to_binary(Text)}.
