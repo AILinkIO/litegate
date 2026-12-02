@@ -5,6 +5,18 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.5.1 — 2026-12-01
+
+### 变更
+
+- **小模型意图判断只看前 600 字**（原 2000）：CPU 上预填充约 8ms/字，2000 字必然超时回退到后备判断；600 字能稳定在
+  `slm_timeout_ms` 内返回。脱敏识别不受影响（仍分块处理全文）。
+- **小模型容器缺省并发槽 2 → 4、总上下文 8192 → 16384**（`SLM_PARALLEL` / `SLM_CTX`）：脱敏识别（`slm_concurrency` = 2）与
+  意图判断各有槽位、互不抢占；线程池整个服务共用，加槽不摊薄单次速度。⚠ 已有的 `litegate-slm` 镜像要重建或在 compose 里设这两个变量才会生效。
+- **docker compose 不再写死宿主机路径**：数据目录与模型目录改由 `LITEGATE_HOST_DATA_DIR`（缺省 `./data/litegate`）、
+  `SLM_MODEL_DIR`（缺省 `./data/slm`）、`LAYA_MODEL_DIR`（缺省 `./data/laya`）指定，可写进仓库根的 `.env`（已 gitignore）。
+  ⚠ 升级：原来用缺省路径部署的，先在 `.env` 里把这三个变量设成原来的目录，再 `docker compose up -d`，否则会挂上一个空目录。
+
 ## 1.5.0 — 2026-12-01
 
 ### 新增

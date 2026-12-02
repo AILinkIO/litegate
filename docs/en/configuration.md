@@ -103,7 +103,7 @@ When `slm_enabled` is turned on (or the URL changes), the detector warms up by s
 Deployment:
 
 ```sh
-decision/slm/download-model.sh /home/david/apps/slm          # download Qwen3.5-2B and verify it (add 0.8b for the 0.8B model)
+decision/slm/download-model.sh ./data/slm                    # download Qwen3.5-2B and verify it (add 0.8b for the 0.8B model)
 docker compose --profile slm up -d                           # start litegate-slm (llama.cpp is compiled on first build)
 # turn on the setting slm_enabled (or LITEGATE_SLM_ENABLED=true in deploy/litegate.env); slm_url defaults to http://slm:4002
 ```

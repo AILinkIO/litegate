@@ -66,7 +66,7 @@ llama-server（decision/slm/，Qwen3.5-2B 缺省；compose 的 slm profile，只
   不低于 `slm_min_prob` 才算命中。最多 25 条意图。
 - ⛔ 每条意图一道是非题：Qwen3.5 是混合注意力，llama.cpp 对它复用前缀有限，N 道题 ≈ 把消息算 N 遍。
 - `chat_template_kwargs.enable_thinking = false`（否则第一个 token 是思考），服务端要 `--jinja`。
-- 只看最后一条用户消息的前 2000 个字符。
+- 只看最后一条用户消息的前 600 个字符（1.5.1 起；原为 2000，CPU 上预填充约 8ms/字，2000 字必然超时回退）。
 - 结果按「意图列表 + 消息」缓存 10 分钟；失败或超时（`slm_timeout_ms`）改问后备判断路由（有配置时），否则本轮照常路由——与 Laya 同一套。
   选 `slm` 时后备判断路由可以不配。
 - 意图判断的失败**不受 R9 开关影响**：判断不出来只是不按意图命中，不涉及隐私。
@@ -195,7 +195,7 @@ detect(Server, Texts, #{deadline_ms => Ms,                 %% 缺省 = 启动时
   运行层只有一个可执行文件 + libgomp；`/health` 健康检查；模型挂载到 `/models`。镜像 `litegate-slm:llama.cpp-v1.1.0`，约 111 MB。
 - `decision/slm/download-model.sh <目录> [2b|0.8b]`：从 ModelScope（unsloth 量化版）下载、断点续传、SHA-256 校验，不对就删。`SLM_MIRROR` 换源。
 - `docker-compose.yml`：`slm` 服务在 `slm` profile 下（`docker compose --profile slm up -d`），只在 compose 网络内，不映射宿主端口；
-  `SLM_MODEL_DIR`（缺省 `/home/david/apps/slm`）、`SLM_MODEL_FILE`、`SLM_THREADS`、`SLM_PARALLEL`、`SLM_CTX` 可调。
+  `SLM_MODEL_DIR`（缺省 `./data/slm`）、`SLM_MODEL_FILE`、`SLM_THREADS`、`SLM_PARALLEL`、`SLM_CTX` 可调。
 - compose 里**不**缺省设 `LITEGATE_SLM_URL`：没起 profile 时它会指向不存在的服务。`deploy/litegate.env.example` 里给出注释掉的示例。
 - Laya 的部署（`decision/laya/`）不变。
 
@@ -266,7 +266,7 @@ beamai_extra v2.4.1 已发布（7d2185f）：已删掉 `_checkouts` 软链、`re
    `slm_url` 缺省为 compose 里 slm 服务的地址 `http://slm:4002`。`lg_slm:enabled/0` = 开关开着且地址非空，
    意图判断、脱敏识别、预热都看它；开关关着时选了「本地小模型」的路由与 Laya 关着时一样：有后备就问后备，没有就本轮照常路由。
 2. **Laya 也给缺省地址**：`laya_url` 缺省 `http://laya:4001`；docker compose 新增 `laya` 服务（`--profile laya`，容器名 `litegate-laya`，
-   模型目录 `LAYA_MODEL_DIR` 缺省 `/home/david/apps/laya`，只在 compose 网络内）。开关仍是原有的 `laya_enabled`（缺省开，保持兼容）。
+   模型目录 `LAYA_MODEL_DIR` 缺省 `./data/laya`，只在 compose 网络内）。开关仍是原有的 `laya_enabled`（缺省开，保持兼容）。
 3. **规则编辑器的「判断方式」改成单选框**（radio group）：原来的切换按钮四个选项挨在一起，看不出选中的是哪一个。
 4. **没开的本地判断方式不能选**：路由编辑器读运行参数，`laya_enabled` / `slm_enabled` 关着（或对应地址为空）时那一项置灰、不可点、标「（未开启）」，
    悬停说明原因；已经选了它的旧路由保留选择，「判断方式」下提示会直接改问后备判断（运行时本来就这样兜底）。

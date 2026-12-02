@@ -26,3 +26,4 @@ apps/lg_web/priv/static/
 
 # docker compose 环境密钥
 deploy/litegate.env
+.env

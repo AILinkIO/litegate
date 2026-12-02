@@ -5,6 +5,22 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.5.1 — 2026-12-01
+
+### Changed
+
+- **Small-model intent classification reads only the first 600 characters** (was 2000): CPU prefill takes about 8 ms per character, so
+  2000 characters always timed out and fell back to the fallback classifier; 600 characters reliably return within `slm_timeout_ms`.
+  Redaction detection is unaffected (it still processes the full text in chunks).
+- **Small-model container defaults: 4 parallel slots instead of 2, total context 16384 instead of 8192** (`SLM_PARALLEL` / `SLM_CTX`):
+  redaction detection (`slm_concurrency` = 2) and intent classification get their own slots and no longer compete; the thread pool is
+  shared by the whole server, so more slots do not slow down a single request. ⚠ Rebuild an existing `litegate-slm` image, or set both
+  variables in compose, for this to take effect.
+- **docker compose no longer hard-codes host paths**: the data and model directories now come from `LITEGATE_HOST_DATA_DIR`
+  (default `./data/litegate`), `SLM_MODEL_DIR` (default `./data/slm`) and `LAYA_MODEL_DIR` (default `./data/laya`); put them in a `.env`
+  file at the repository root (gitignored). ⚠ Upgrading: if you deployed with the old default paths, set these three variables to your
+  existing directories in `.env` before `docker compose up -d`, otherwise an empty directory is mounted.
+
 ## 1.5.0 — 2026-12-01
 
 ### Added

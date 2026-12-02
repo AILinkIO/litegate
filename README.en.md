@@ -81,7 +81,7 @@ docker build -t litegate .
 docker run -d --name litegate -p 4000:4000 -v litegate-data:/data litegate
 ```
 
-Deploying with compose (recommended; configuration is read from `deploy/litegate.env`, see `deploy/litegate.env.example` for a template):
+Deploying with compose (recommended; configuration is read from `deploy/litegate.env`, see `deploy/litegate.env.example` for a template; the host data directory defaults to `./data/litegate`, change it with `LITEGATE_HOST_DATA_DIR`, e.g. in a `.env` file at the repository root):
 
 ```sh
 docker compose build --build-arg GIT_SHA=$(git rev-parse --short HEAD)
@@ -92,7 +92,7 @@ docker compose logs -f
 Optional local small model (intent classification and redaction of names / addresses, see [Configuration · Local models](docs/en/configuration.md#local-models-laya-and-the-small-model)):
 
 ```sh
-decision/slm/download-model.sh /home/david/apps/slm
+decision/slm/download-model.sh ./data/slm
 docker compose --profile slm up -d      # then turn on the setting slm_enabled (URL defaults to http://slm:4002)
 ```
 

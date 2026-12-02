@@ -103,7 +103,7 @@ keep-alive 空闲由 cowboy 的 `request_timeout`（5s）管理，HTTP/2 的空�
 部署：
 
 ```sh
-decision/slm/download-model.sh /home/david/apps/slm          # 下载 Qwen3.5-2B 并校验（加参数 0.8b 下载 0.8B）
+decision/slm/download-model.sh ./data/slm                    # 下载 Qwen3.5-2B 并校验（加参数 0.8b 下载 0.8B）
 docker compose --profile slm up -d                           # 起 litegate-slm（首次编译 llama.cpp）
 # 控制台运行参数打开 slm_enabled（或 deploy/litegate.env 里 LITEGATE_SLM_ENABLED=true）；slm_url 缺省即 http://slm:4002
 ```

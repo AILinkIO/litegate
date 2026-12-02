@@ -81,7 +81,7 @@ docker build -t litegate .
 docker run -d --name litegate -p 4000:4000 -v litegate-data:/data litegate
 ```
 
-用 compose 部署（推荐，配置从 `deploy/litegate.env` 读取，模板见 `deploy/litegate.env.example`）：
+用 compose 部署（推荐，配置从 `deploy/litegate.env` 读取，模板见 `deploy/litegate.env.example`；宿主机数据目录缺省 `./data/litegate`，用 `LITEGATE_HOST_DATA_DIR` 改，可写进仓库根的 `.env`）：
 
 ```sh
 docker compose build --build-arg GIT_SHA=$(git rev-parse --short HEAD)
@@ -92,7 +92,7 @@ docker compose logs -f
 可选的本地小模型（意图判断与脱敏识别人名 / 地址，见[配置 · 本地模型](docs/configuration.md#本地模型laya-与小模型)）：
 
 ```sh
-decision/slm/download-model.sh /home/david/apps/slm
+decision/slm/download-model.sh ./data/slm
 docker compose --profile slm up -d      # 然后打开运行参数 slm_enabled（地址缺省即 http://slm:4002）
 ```
 

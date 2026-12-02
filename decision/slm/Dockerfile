@@ -30,7 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 libg
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/build/bin/llama-server /usr/local/bin/llama-server
 # SLM_PARALLEL：并发槽数，≥ LiteGate 的 slm_concurrency（NER 槽）+ 意图分类槽；SLM_CTX 是全部槽的总上下文（每槽 = SLM_CTX / SLM_PARALLEL，
-# 4096 足够：识别一块 ≤ 800 字 + 提示词，意图判断看用户消息前 2000 字）。
+# 4096 足够：识别一块 ≤ 800 字 + 提示词，意图判断看用户消息前 600 字）。
 # 线程数不要超过空闲核数：与 LiteGate、Laya 同机时机器繁忙线程过多反而慢
 # 缺省 2B（意图判断与识别都明显好于 0.8B，见 designs/D07）；换 0.8B：-e SLM_MODEL=/models/Qwen3.5-0.8B-Q4_K_M.gguf
 ENV SLM_MODEL=/models/Qwen3.5-2B-Q4_K_M.gguf \

@@ -6,7 +6,9 @@
 #
 # 关键说明：
 # - 容器以宿主机数据目录属主运行（默认 uid/gid 1000，即 david）；镜像默认的 litegate(999)
-#   无法读写 /home/david/app（/home/david 为 700），会卡在 .erlang.cookie 权限上反复重启。
+#   可能读写不了宿主机数据目录（例如家目录权限是 700），会卡在 .erlang.cookie 权限上反复重启。
+# - 宿主机目录用 LITEGATE_HOST_DATA_DIR / SLM_MODEL_DIR / LAYA_MODEL_DIR 指定（缺省在仓库下 ./data/，已 gitignore）；
+#   可以写进仓库根的 .env（compose 自动读，已 gitignore）。
 # - 绑定 0.0.0.0 必须开启控制台认证，否则应用拒绝启动（insecure_bind）。
 # - 敏感配置（管理员密码、加密主密钥）放 deploy/litegate.env（已 gitignore），勿提交。
 
@@ -31,7 +33,7 @@ services:
     ports:
       - "${LITEGATE_HTTP_PORT:-4000}:4000"
     volumes:
-      - /home/david/apps/litegate:/data
+      - ${LITEGATE_HOST_DATA_DIR:-./data/litegate}:/data
     env_file:
       - path: deploy/litegate.env
         required: false
@@ -40,7 +42,7 @@ services:
       LITEGATE_HTTP_BIND: 0.0.0.0
 
   # 本地小模型（可选，llama.cpp 的 llama-server，见 decision/slm/）：意图判断（intent_engine = slm）与脱敏识别共用。
-  #   decision/slm/download-model.sh /home/david/apps/slm      # 先下载模型（缺省 2B；加参数 0.8b 下载 0.8B）
+  #   decision/slm/download-model.sh ./data/slm               # 先下载模型（缺省 2B；加参数 0.8b 下载 0.8B）
   #   docker compose --profile slm up -d                       # 起服务（首次会编译 llama.cpp，约十分钟）
   # 然后打开运行参数 slm_enabled（控制台，或 deploy/litegate.env 里 LITEGATE_SLM_ENABLED=true）；
   # slm_url 缺省就是 http://slm:4002。
@@ -55,7 +57,7 @@ services:
         GGML_NATIVE: ${SLM_GGML_NATIVE:-ON}
     restart: unless-stopped
     volumes:
-      - ${SLM_MODEL_DIR:-/home/david/apps/slm}:/models:ro
+      - ${SLM_MODEL_DIR:-./data/slm}:/models:ro
     environment:
       SLM_MODEL: /models/${SLM_MODEL_FILE:-Qwen3.5-2B-Q4_K_M.gguf}   # 0.8B：SLM_MODEL_FILE=Qwen3.5-0.8B-Q4_K_M.gguf
       SLM_THREADS: ${SLM_THREADS:-4}
@@ -63,7 +65,7 @@ services:
       SLM_CTX: ${SLM_CTX:-16384}         # 总上下文 = 槽数 × 每槽 4096
 
   # 本地 Laya（可选，ggmlc 的 laya serve，见 decision/laya/）：路由判断方式「本地 Laya」（intent_engine = laya）用。
-  #   模型 laya_multilingual_q8_0.gguf 放到 LAYA_MODEL_DIR（缺省 /home/david/apps/laya）
+  #   模型 laya_multilingual_q8_0.gguf 放到 LAYA_MODEL_DIR（缺省 ./data/laya）
   #   docker compose --profile laya up -d                      # 起服务（首次会编译 ggmlc）
   # laya_url 缺省就是 http://laya:4001；开关是运行参数 laya_enabled。只在 compose 网络里给 litegate 用。
   laya:
@@ -76,6 +78,6 @@ services:
         GGML_NATIVE: ${LAYA_GGML_NATIVE:-ON}
     restart: unless-stopped
     volumes:
-      - ${LAYA_MODEL_DIR:-/home/david/apps/laya}:/models:ro
+      - ${LAYA_MODEL_DIR:-./data/laya}:/models:ro
     environment:
       LAYA_THREADS: ${LAYA_THREADS:-4}
