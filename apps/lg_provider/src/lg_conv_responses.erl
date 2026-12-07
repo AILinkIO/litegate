@@ -132,8 +132,14 @@ part(#{<<"type">> := <<"input_image">>} = P) ->
               U when is_binary(U) -> U;
               _ -> throw({unsupported, <<"input_image without image_url">>})
           end,
+    %% Chat Completions 的 image_url.detail 只接受 auto / high / low；
+    %% Responses API 新增的 original 等值丢弃，避免上游 1210。
+    Detail = case maps:get(<<"detail">>, P, null) of
+                 D when D =:= <<"auto">>; D =:= <<"high">>; D =:= <<"low">> -> D;
+                 _ -> null
+             end,
     Img = maps:filter(fun(_, V) -> V =/= null end,
-                      #{<<"url">> => Url, <<"detail">> => maps:get(<<"detail">>, P, null)}),
+                      #{<<"url">> => Url, <<"detail">> => Detail}),
     #{<<"type">> => <<"image_url">>, <<"image_url">> => Img};
 part(#{<<"type">> := <<"input_file">>, <<"file_data">> := D} = P) ->
     File = maps:filter(fun(_, V) -> V =/= null end,

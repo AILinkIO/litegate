@@ -5,6 +5,13 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.6.1 — 2026-12-07
+
+### Fixed
+
+- **`input_image.detail` values unsupported by Chat Completions (such as Codex's `original`) are now dropped during the Responses → Chat conversion**:
+  Chat's `image_url.detail` only accepts `auto` / `high` / `low`; forwarding newer values verbatim gets rejected by upstreams like GLM with error 1210.
+
 ## 1.6.0 — 2026-12-02
 
 ### Added

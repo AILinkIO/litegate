@@ -59,6 +59,34 @@ request_items_and_tools_test() ->
     ?assertMatch(#{<<"type">> := <<"json_schema">>, <<"json_schema">> := #{<<"name">> := <<"out">>}},
                  maps:get(<<"response_format">>, C)).
 
+image_detail_values_test() ->
+    Img = fun(Detail) ->
+              #{<<"type">> => <<"input_image">>, <<"image_url">> => <<"data:image/png;base64,AA">>,
+                <<"detail">> => Detail}
+          end,
+    Req = fun(Content) ->
+              #{<<"model">> => <<"m">>,
+                <<"input">> => [#{<<"type">> => <<"message">>, <<"role">> => <<"user">>,
+                                  <<"content">> => Content}]}
+          end,
+    %% Chat 支持的值原样保留
+    #{<<"messages">> := [#{<<"content">> := [#{<<"image_url">> := #{<<"detail">> := <<"high">>}}]}]} =
+        to_chat(Req([Img(<<"high">>)])),
+    #{<<"messages">> := [#{<<"content">> := [#{<<"image_url">> := #{<<"detail">> := <<"low">>}}]}]} =
+        to_chat(Req([Img(<<"low">>)])),
+    #{<<"messages">> := [#{<<"content">> := [#{<<"image_url">> := #{<<"detail">> := <<"auto">>}}]}]} =
+        to_chat(Req([Img(<<"auto">>)])),
+    %% Responses 新增的 original 在 Chat 里不支持，丢弃
+    #{<<"messages">> := [#{<<"content">> := [#{<<"image_url">> := #{<<"url">> := _}}]}]} =
+        to_chat(Req([Img(<<"original">>)])),
+    %% 未知值同样丢弃
+    #{<<"messages">> := [#{<<"content">> := [#{<<"image_url">> := #{<<"url">> := _}}]}]} =
+        to_chat(Req([Img(<<"bogus">>)])),
+    %% 没有 detail 时不带这个字段
+    NoDetail = to_chat(Req([#{<<"type">> => <<"input_image">>,
+                              <<"image_url">> => <<"data:image/png;base64,AA">>}])),
+    #{<<"messages">> := [#{<<"content">> := [#{<<"image_url">> := #{<<"url">> := _}}]}]} = NoDetail.
+
 request_unsupported_test() ->
     ?assertMatch({error, {unsupported, _}},
                  lg_conv_responses:request_to_chat(#{<<"input">> => [#{<<"type">> => <<"computer_call">>}]})).

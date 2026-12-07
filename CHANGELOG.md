@@ -5,6 +5,13 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.6.1 — 2026-12-07
+
+### 修复
+
+- **Responses API 的 `input_image.detail` 转成 Chat Completions 时丢弃不支持的值**（如 Codex 发来的 `original`）：
+  Chat 的 `image_url.detail` 只接受 `auto` / `high` / `low`，原样透传新值会被 GLM 等上游拒绝（1210 参数错误）。
+
 ## 1.6.0 — 2026-12-02
 
 ### 新增
