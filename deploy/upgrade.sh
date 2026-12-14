@@ -3,12 +3,11 @@
 # LiteGate 安全升级：优雅停旧容器（stop_grace_period 排空在途请求）→
 # 起新容器 → 健康检查，失败自动回滚到旧镜像。
 #
-# 用法：   ./deploy/upgrade.sh [NEW_TAG]          # 缺省 1.6.2
+# 用法：   ./deploy/upgrade.sh [NEW_TAG]          # 缺省取 rebar.config 的 release 版本
 # 回滚：   ./deploy/upgrade.sh --rollback OLD_TAG  # 手动切回旧镜像
 set -euo pipefail
 
 COMPOSE_FILE="$(cd "$(dirname "$0")/.." && pwd)/docker-compose.yml"
-OLD_TAG="${OLD_TAG:-1.6.1}"
 HEALTH_PATH="/api/version"
 DRAIN_WAIT=5    # 停旧容器后等端口释放的秒数
 READY_WAIT=180  # 新容器启动后等健康检查的秒数（启动约 90–100s 才监听端口）
@@ -18,6 +17,11 @@ ENV_FILE="$(cd "$(dirname "$0")/.." && pwd)/.env"
 
 log() { printf '[upgrade] %s\n' "$*" >&2; }
 die() { log "FATAL: $*"; exit 1; }
+
+# rebar.config 里 {release, {litegate, "X.Y.Z"}, ...} 的版本号
+release_version() {
+    sed -n "s/.*{release, *{litegate, *\"\([^\"]*\)\"}.*/\1/p" "$(dirname "$COMPOSE_FILE")/rebar.config" | head -n1
+}
 
 current_tag() {
     docker inspect litegate --format '{{.Config.Image}}' 2>/dev/null | sed 's/^litegate://'
@@ -66,7 +70,8 @@ if [[ "${1:-}" = "--rollback" ]]; then
     exit 0
 fi
 
-NEW_TAG="${1:-1.6.2}"
+NEW_TAG="${1:-$(release_version)}"
+[[ -n "$NEW_TAG" ]] || die "no NEW_TAG given and no release version found in rebar.config"
 RUNNING=$(current_tag)
 log "Currently running: litegate:${RUNNING:-none} on port 4000"
 log "Upgrading to:      litegate:${NEW_TAG}"
