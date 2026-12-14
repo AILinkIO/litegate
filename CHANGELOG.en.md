@@ -5,6 +5,14 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.7.3 — 2026-12-14
+
+### Changed
+
+- Upgrade the HTTP client and server framework: `gun` `2.1.0` → `2.9.0` and
+  `cowboy` `2.13.0` → `2.22.0`; upgrade `cowlib` `2.16.1` → `2.23.0` as required
+  by Cowboy.
+
 ## 1.7.1 — 2026-12-14
 
 ### Changed

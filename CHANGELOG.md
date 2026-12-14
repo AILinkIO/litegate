@@ -5,6 +5,13 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.7.3 — 2026-12-14
+
+### 变更
+
+- **HTTP 客户端 / 服务框架升级**：`gun` `2.1.0` → `2.9.0`，`cowboy` `2.13.0` → `2.22.0`；
+  `cowlib` 因 Cowboy 依赖要求同步 `2.16.1` → `2.23.0`。
+
 ## 1.7.1 — 2026-12-14
 
 ### 变更
