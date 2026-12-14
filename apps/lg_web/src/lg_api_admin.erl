@@ -33,6 +33,7 @@ handle_(<<"GET">>, [<<"catalog">>, <<"models">>, P, M], _U, Req) ->
             lg_api:not_found(Req)
     end;
 handle_(<<"PUT">>, [<<"catalog">>, <<"models">>, P, M], _U, Req0) ->
+    catalog_busy(Req0),
     {Body, Req} = lg_api:body(Req0),
     case lg_catalog:put_overlay({P, M}, Body) of
         ok -> {ok, Model} = lg_catalog:model({P, M}), lg_api:reply(200, Model, Req);
@@ -44,6 +45,7 @@ handle_(<<"DELETE">>, [<<"catalog">>, <<"models">>, P, M], _U, Req) ->
 handle_(<<"GET">>, [<<"catalog">>, <<"sync">>], _U, Req) ->
     lg_api:reply(200, lg_catalog_sync:status(), Req);
 handle_(<<"POST">>, [<<"catalog">>, <<"sync">>], _U, Req) ->
+    catalog_busy(Req),
     case lg_catalog_sync:sync() of
         {ok, Stats} -> lg_api:reply(200, Stats, Req);
         {error, R} -> lg_api:reply(502, lg_api:err(<<"sync_failed">>, lg_api:fmt(R)), Req)
@@ -51,6 +53,7 @@ handle_(<<"POST">>, [<<"catalog">>, <<"sync">>], _U, Req) ->
 %% 导入 models.dev 格式的 api.json（离线环境）：与同步一样整体替换同步数据（L0），覆盖与自定义模型不受影响
 %% 先校验结构：每个顶层值都是带 models 对象的供应商，避免误传其他 JSON（如配置导出）清空目录
 handle_(<<"POST">>, [<<"catalog">>, <<"import">>], _U, Req0) ->
+    catalog_busy(Req0),
     {Body, Req} = lg_api:body(Req0),
     IsProvider = fun(_, #{<<"models">> := M}) when is_map(M) -> true; (_, _) -> false end,
     case map_size(Body) > 0 andalso maps:size(maps:filter(IsProvider, Body)) =:= map_size(Body) of
@@ -458,6 +461,16 @@ match_model(M, Q) ->
                      undefined -> true;
                      S -> maps:get(<<"source">>, M) =:= S
                  end).
+
+%% 同步、导入会整体替换 L0；进行中时禁止两者和模型覆盖/自定义写入，避免读到混合状态或排队超时
+catalog_busy(Req) ->
+    case lg_catalog_sync:status() of
+        #{status := running} ->
+            throw({reply, 409,
+                   lg_api:err(<<"catalog_busy">>, <<"A catalog sync or import is already running">>), Req});
+        _ ->
+            ok
+    end.
 
 
 %% 只读项：需要重启才生效

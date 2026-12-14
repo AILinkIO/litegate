@@ -38,7 +38,7 @@ export function Models() {
   const [size, setSize] = useState(25)
   const [editing, setEditing] = useState<CatalogModel | null>(null)
   const [creating, setCreating] = useState(false)
-  const [syncing, setSyncing] = useState(false)
+  const [syncingState, setSyncing] = useState(false)
   // 待导入的 models.dev api.json（选好文件后先确认：会整体替换同步数据）
   const [importing, setImporting] = useState<{ name: string; data: unknown; providers: number; models: number } | null>(null)
   const [importBusy, setImportBusy] = useState(false)
@@ -50,7 +50,7 @@ export function Models() {
   }, [search])
 
   const providers = useGet<CatalogProvider[]>('/catalog/providers')
-  const sync = useGet<SyncStatus>('/catalog/sync')
+  const sync = useGet<SyncStatus>('/catalog/sync', { refetchInterval: (q) => (q.state.data?.running ? 1000 : false) })
   const models = useGet<{ total: number; items: CatalogModel[] }>(
     `/catalog/models${qs({ provider, q, source, offset: page * size, limit: size })}`, { placeholderData: (p) => p })
 
@@ -100,25 +100,31 @@ export function Models() {
   }
 
   const s = sync.data
+  const importingStatus = s?.running === true && s.source === 'import'
+  const syncStatusBusy = s?.running === true && s.source !== 'import'
+  const syncing = syncingState || syncStatusBusy
+  const busy = syncing || importBusy || importing !== null
   return (
     <>
       <PageHeader title={t('模型目录')}
-        subtitle={s?.at
+        subtitle={s?.status === 'running'
+          ? (importingStatus ? t('models.dev 导入中…') : t('models.dev 同步中…'))
+          : s?.at
           ? (s.status === 'error'
             ? t('models.dev 同步于 {time}（最近一次失败：{error}）', { time: fmtTime(s.at), error: s.error ?? '' })
             : t('models.dev 同步于 {time}', { time: fmtTime(s.at) }))
           : t('尚未同步 models.dev')}
         actions={<>
-          <Button variant='outline' onClick={() => setCreating(true)}><Plus /> {t('自定义模型')}</Button>
-          <Button variant='outline' asChild>
+          <Button variant='outline' onClick={() => setCreating(true)} disabled={busy}><Plus /> {t('自定义模型')}</Button>
+          <Button variant='outline' asChild className={cn(busy && 'pointer-events-none opacity-50')}>
             <label className='cursor-pointer'>
-              <Upload /> {t('导入 api.json')}
+              <Upload /> {(importBusy || importingStatus) ? t('导入中…') : t('导入 api.json')}
               {/* 清空 value：同一个文件可以再次选择 */}
               <input hidden type='file' accept='application/json,.json'
                 onChange={(e) => { void pickImport(e.target.files?.[0]); e.target.value = '' }} />
             </label>
           </Button>
-          <Button onClick={runSync} disabled={syncing}><RefreshCw className={cn(syncing && 'animate-spin')} /> {syncing ? t('同步中…') : t('同步 models.dev')}</Button>
+          <Button onClick={runSync} disabled={busy}><RefreshCw className={cn(busy && 'animate-spin')} /> {busy ? ((importBusy || importingStatus) ? t('导入中…') : t('同步中…')) : t('同步 models.dev')}</Button>
         </>} />
       <ConfirmDialog open={importing !== null} onOpenChange={(o) => !o && setImporting(null)} title={t('导入 models.dev 目录')}
         confirmText={t('导入')} isLoading={importBusy} handleConfirm={runImport}
@@ -188,8 +194,8 @@ export function Models() {
           <Pager total={models.data.total} page={page} size={size} onPage={setPage} onSize={(v) => { setSize(v); setPage(0) }} />
         )}
       </div>
-      {editing && <ModelDialog model={editing} onClose={() => setEditing(null)} onSaved={() => invalidate('/catalog')} />}
-      {creating && <ModelDialog providers={providers.data ?? []} onClose={() => setCreating(false)} onSaved={() => invalidate('/catalog')} />}
+      {editing && <ModelDialog model={editing} catalogBusy={busy} onClose={() => setEditing(null)} onSaved={() => invalidate('/catalog')} />}
+      {creating && <ModelDialog providers={providers.data ?? []} catalogBusy={busy} onClose={() => setCreating(false)} onSaved={() => invalidate('/catalog')} />}
     </>
   )
 }
@@ -223,9 +229,10 @@ function overlayFromFields(f: Fields) {
   return out
 }
 
-function ModelDialog({ model, providers, onClose, onSaved }: {
+function ModelDialog({ model, providers, catalogBusy, onClose, onSaved }: {
   model?: CatalogModel
   providers?: CatalogProvider[]
+  catalogBusy?: boolean
   onClose: () => void
   onSaved: () => void
 }) {
@@ -298,7 +305,7 @@ function ModelDialog({ model, providers, onClose, onSaved }: {
             </Button>
           )}
           <Button variant='outline' onClick={onClose}>{t('取消')}</Button>
-          <Button disabled={busy || !provider.trim() || !id.trim()}
+          <Button disabled={busy || catalogBusy === true || !provider.trim() || !id.trim()}
             onClick={() => run(() => api.put(`/catalog/models/${seg(provider.trim())}/${seg(id.trim())}`, overlayFromFields(f)), t('已保存'))}>{t('保存')}</Button>
         </DialogFooter>
       </DialogContent>

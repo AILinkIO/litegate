@@ -2,6 +2,7 @@
 -module(lg_api_tests).
 
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("lg_core/include/lg_core.hrl").
 
 api_test_() ->
     {setup,
@@ -148,6 +149,17 @@ catalog(#{admin := A} = Ctx) ->
     {200, _} = api(Ctx, A, <<"DELETE">>, Path),
     {200, #{<<"source">> := <<"synced">>}} = api(Ctx, A, <<"GET">>, Path),
     ?assertMatch({404, _}, api(Ctx, A, <<"GET">>, <<"/api/catalog/models/x/y">>)),
+    %% 目录同步 / 导入进行中时，禁止再导入、同步或写入自定义模型
+    ok = lg_db:write(#lg_meta{key = catalog_sync,
+                              value = #{status => running, source => <<"import">>, at => 0, duration_ms => 0}}),
+    ?assertMatch({409, #{<<"error">> := #{<<"code">> := <<"catalog_busy">>}}},
+                 api(Ctx, A, <<"PUT">>, Path, #{<<"name">> => <<"Later">>})),
+    ?assertMatch({409, #{<<"error">> := #{<<"code">> := <<"catalog_busy">>}}},
+                 api(Ctx, A, <<"POST">>, <<"/api/catalog/sync">>, #{})),
+    ?assertMatch({409, #{<<"error">> := #{<<"code">> := <<"catalog_busy">>}}},
+                 api(Ctx, A, <<"POST">>, <<"/api/catalog/import">>, #{})),
+    ok = lg_db:write(#lg_meta{key = catalog_sync,
+                              value = #{status => ok, running => false, source => <<"import">>, at => 0, duration_ms => 0}}),
     {200, #{<<"status">> := <<"ok">>, <<"source">> := <<"import">>}} =
         api(Ctx, A, <<"GET">>, <<"/api/catalog/sync">>).
 

@@ -5,7 +5,7 @@
 %% 每次同步在一个事务内整体替换 L0：写入新数据并删除上游已下架的供应商/模型。
 %% 从网络拉取的同步要删除现有 L0 模型的 30% 以上时中止（防上游返回残缺 JSON 删掉大半目录），记为同步失败
 %% （lg_alert 的 catalog_sync_failed 据此告警）；手动导入（import/1）是明确意图，不受此限。
-%% L1 覆盖表永不触碰。最近一次同步结果记在 lg_meta 的 catalog_sync。
+%% L1 覆盖表永不触碰。同步进行中与最近一次结果记在 lg_meta 的 catalog_sync；导入超时可配置。
 -module(lg_catalog_sync).
 -behaviour(gen_server).
 
@@ -14,7 +14,6 @@
 -export([start_link/0, sync/0, sync/1, status/0, import/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
--define(IMPORT_TIMEOUT, 60000).
 -define(CHECK_MS, 60000).          %% 定时同步关闭时检查配置的间隔
 -define(MAX_REMOVE_RATIO, 0.3).    %% 拉取的同步最多删除现有 L0 模型的比例
 
@@ -40,20 +39,24 @@ sync(Url) ->
 -spec status() -> map().
 status() ->
     case lg_db:read(lg_meta, catalog_sync) of
-        {ok, #lg_meta{value = V}} -> V;
-        not_found -> #{status => never}
+        {ok, #lg_meta{value = V}} ->
+            Running = maps:get(status, V, never) =:= running,
+            V#{running => Running};
+        not_found -> #{status => never, running => false}
     end.
 
 %% @doc 直接导入 models.dev 格式的 JSON（离线环境 / 测试）。
 -spec import(binary()) -> {ok, map()} | {error, term()}.
 import(Json) ->
-    gen_server:call(?MODULE, {import, Json}, ?IMPORT_TIMEOUT).
+    Timeout = lg_config:get(catalog_import_timeout_ms),
+    gen_server:call(?MODULE, {import, Json}, Timeout).
 
 %%====================================================================
 %% gen_server
 %%====================================================================
 
 init([]) ->
+    clear_stale_running(),
     schedule(),
     {ok, #{}}.
 
@@ -93,6 +96,7 @@ schedule() ->
 
 run(Source, Fetch) ->
     Start = lg_time:now_ms(),
+    mark_running(Source, Start),
     %% 拉取的同步限制删除比例；手动导入不限
     MaxRemove = case Source of import -> 1.0; _ -> ?MAX_REMOVE_RATIO end,
     Result = case Fetch() of
@@ -109,12 +113,33 @@ run(Source, Fetch) ->
                                                                io_lib:format("~0p", [Reason]))}
              end,
     ok = lg_db:write(#lg_meta{key = catalog_sync,
-                              value = Status#{at => Start, source => src(Source),
-                                              duration_ms => lg_time:now_ms() - Start}}),
+                              value = maps:merge(Status, #{running => false,
+                                                           at => Start, source => src(Source),
+                                                           duration_ms => lg_time:now_ms() - Start})}),
     Result.
 
 src(import) -> <<"import">>;
 src(Url) -> Url.
+
+%% 重启后不存在“还在进行”的同步；保留源地址方便排查
+clear_stale_running() ->
+    case lg_db:read(lg_meta, catalog_sync) of
+        {ok, #lg_meta{value = V = #{status := running}}} ->
+            ok = lg_db:write(#lg_meta{key = catalog_sync,
+                                      value = V#{status => error, error => <<"interrupted">>}});
+        _ ->
+            ok
+    end.
+
+%% 同步可能耗时很长，控制台离开页面再回来时要能从 status 看到任务仍在进行
+mark_running(Source, Start) ->
+    Previous = case lg_db:read(lg_meta, catalog_sync) of
+                   {ok, #lg_meta{value = V}} -> maps:remove(error, V);
+                   not_found -> #{}
+               end,
+    ok = lg_db:write(#lg_meta{key = catalog_sync,
+                              value = Previous#{status => running, source => src(Source), at => Start,
+                                                duration_ms => 0}}).
 
 fetch(Url) ->
     Timeout = lg_config:get(catalog_fetch_timeout_ms),

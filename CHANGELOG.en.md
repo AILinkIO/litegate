@@ -13,6 +13,17 @@ The release version in `rebar.config` is authoritative; the console sidebar and 
   (default `900000`) can be changed in the console or with `LITEGATE_CATALOG_FETCH_TIMEOUT_MS`; slow catalog responses and
   large files no longer hit a fixed 60-second timeout.
 
+## 1.7.2 — 2026-12-14
+
+### Fixed
+
+- **Catalog task status and mutual exclusion**: sync / import progress is persisted in `catalog_sync`, so leaving and returning
+  to the console still shows it. While a task is running, another sync or import and custom / overlay model writes are rejected
+  with `409 catalog_busy`; the console disables those actions.
+- **Configurable large catalog import timeout, defaulting to 15 minutes**: the new runtime parameter `catalog_import_timeout_ms`
+  (default `900000`) can be changed in the console's model catalog section, so a large `api.json` import no longer hits a fixed
+  60-second `Internal server error`.
+
 ## 1.7.0 — 2026-12-14
 
 ### Added

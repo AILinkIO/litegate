@@ -10,6 +10,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   catalog_url: tk('models.dev 数据地址'),
   catalog_sync_interval_ms: tk('自动同步模型目录的间隔（毫秒），0 为不自动同步'),
   catalog_fetch_timeout_ms: tk('models.dev 同步的响应超时（毫秒）'),
+  catalog_import_timeout_ms: tk('models.dev api.json 导入的处理超时（毫秒），默认 15 分钟；大文件可调大'),
   upstream_connect_timeout_ms: tk('上游连接超时（毫秒）'),
   upstream_timeout_ms: tk('等待上游响应 / 流式数据的超时（毫秒）'),
   user_agent: tk('出站请求（上游调用、额度查询、目录同步等）的 User-Agent；凭证自定义请求头里已有 User-Agent 时以凭证为准；留空不发送'),
@@ -79,7 +80,7 @@ export const GROUPS: { title: string; keys: string[] }[] = [
   { title: tk('链路导出（OTLP）'), keys: ['otlp_enabled', 'otlp_endpoint', 'otlp_headers', 'otlp_bodies', 'otlp_metrics_enabled', 'otlp_metrics_interval_ms'] },
   { title: tk('数据保留'), keys: ['record_messages', 'log_retention_days', 'usage_retention_days'] },
   { title: tk('配置备份'), keys: ['backup_enabled', 'backup_interval_h', 'backup_keep', 'backup_passphrase'] },
-  { title: tk('模型目录'), keys: ['catalog_url', 'catalog_sync_interval_ms', 'catalog_fetch_timeout_ms'] },
+  { title: tk('模型目录'), keys: ['catalog_url', 'catalog_sync_interval_ms', 'catalog_fetch_timeout_ms', 'catalog_import_timeout_ms'] },
   { title: tk('告警与监控'), keys: ['alert_language', 'alert_silence_ms', 'metrics_token'] },
   { title: tk('控制台与服务'), keys: ['console_auth', 'session_ttl_ms', 'http_port', 'max_body_bytes', 'data_dir'] },
 ]

@@ -621,6 +621,9 @@
        }
       }
      }
+    },
+    "409": {
+     "description": "A catalog sync or import is already running"
     }
    }
   },
@@ -1159,6 +1162,7 @@
        "application/json": {
         "example": {
          "status": "ok",
+         "running": false,
          "providers": 223,
          "models": 8171
         }
@@ -1171,7 +1175,7 @@
     "tags": [
      "Model catalog"
     ],
-    "summary": "Sync models.dev now",
+    "summary": "Sync models.dev now (409 while a catalog operation is running)",
     "requestBody": {
      "required": true,
      "content": {
@@ -1190,6 +1194,9 @@
         }
        }
       }
+     },
+     "409": {
+      "description": "A catalog sync or import is already running"
      }
     }
    }
@@ -1200,7 +1207,7 @@
      "Model catalog"
     ],
     "summary": "Import models.dev api.json (offline sync)",
-    "description": "Replaces the synced data (L0) as a whole, just like syncing models.dev; overrides and custom models are not affected. Every top-level value must be a provider with a models object, otherwise 400.",
+    "description": "Replaces the synced data (L0) as a whole, just like syncing models.dev; overrides and custom models are not affected. Every top-level value must be a provider with a models object, otherwise 400. Returns 409 while a catalog sync or import is running.",
     "requestBody": {
      "required": true,
      "content": {
@@ -1242,6 +1249,9 @@
      },
      "400": {
       "description": "Not in models.dev format"
+     },
+     "409": {
+      "description": "A catalog sync or import is already running"
      }
     }
    }

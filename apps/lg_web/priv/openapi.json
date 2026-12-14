@@ -621,6 +621,9 @@
        }
       }
      }
+    },
+    "409": {
+     "description": "已有目录同步 / 导入在进行"
     }
    }
   },
@@ -1159,6 +1162,7 @@
        "application/json": {
         "example": {
          "status": "ok",
+         "running": false,
          "providers": 223,
          "models": 8171
         }
@@ -1171,7 +1175,7 @@
     "tags": [
      "模型目录"
     ],
-    "summary": "立即同步 models.dev",
+    "summary": "立即同步 models.dev（已有目录任务时返回 409）",
     "requestBody": {
      "required": true,
      "content": {
@@ -1190,6 +1194,9 @@
         }
        }
       }
+     },
+     "409": {
+      "description": "已有目录同步 / 导入在进行"
      }
     }
    }
@@ -1200,7 +1207,7 @@
      "模型目录"
     ],
     "summary": "导入 models.dev 的 api.json（离线同步）",
-    "description": "与同步 models.dev 一样整体替换同步数据（L0），覆盖与自定义模型不受影响。每个顶层值都必须是带 models 对象的供应商，否则 400。",
+    "description": "与同步 models.dev 一样整体替换同步数据（L0），覆盖与自定义模型不受影响。每个顶层值都必须是带 models 对象的供应商，否则 400。已有目录同步 / 导入在进行时返回 409。",
     "requestBody": {
      "required": true,
      "content": {
@@ -1242,6 +1249,9 @@
      },
      "400": {
       "description": "不是 models.dev 格式"
+     },
+     "409": {
+      "description": "已有目录同步 / 导入在进行"
      }
     }
    }

@@ -434,7 +434,8 @@ export interface UsageRow {
 }
 
 export interface SyncStatus {
-  status: 'ok' | 'error' | 'never'
+  status: 'ok' | 'error' | 'never' | 'running'
+  running: boolean
   at?: number
   source?: string
   providers?: number

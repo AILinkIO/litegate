@@ -24,7 +24,9 @@ catalog_test_() ->
       ?_test(protocol()),
       ?_test(bad_input()),
       ?_test(sync_aborts_mass_removal()),
+      {timeout, 30, ?_test(running_status())},
       {timeout, 30, ?_test(fetch_timeout_config())},
+      {timeout, 30, ?_test(import_timeout_config())},
       {timeout, 30, ?_test(interval_reread())}]}.
 
 fixture() ->
@@ -180,14 +182,33 @@ big(N) ->
                      <<"models">> => maps:from_list([{<<"m", (integer_to_binary(I))/binary>>, #{<<"name">> => <<"M">>}}
                                                      || I <- lists:seq(1, N)])}}.
 
+%% 同步任务进行中：离开控制台再回来，GET status 也能看到 running
+running_status() ->
+    Url = serve(big(1), 500),
+    Parent = self(),
+    _ = spawn_link(fun() -> _ = lg_catalog_sync:sync(Url), Parent ! sync_done end),
+    receive served -> ok after 2000 -> error(no_server_reply) end,
+    ?assertMatch(#{status := running, running := true, source := Url}, lg_catalog_sync:status()),
+    receive sync_done -> ok after 2000 -> error(no_sync_done) end,
+    ?assertMatch(#{status := ok, running := false}, lg_catalog_sync:status()).
+
 %% 运行参数调整目录拉取超时：慢响应超过时限时同步失败，不再等 60 秒
 fetch_timeout_config() ->
     ok = lg_config:set(catalog_fetch_timeout_ms, 100),
     T0 = lg_time:now_ms(),
     ?assertMatch({error, timeout}, lg_catalog_sync:sync(serve(big(1), 1000))),
+    receive served -> ok after 2000 -> ok end,
     ?assert(lg_time:now_ms() - T0 < 5000),
     ?assertMatch(#{status := error, error := <<"timeout">>}, lg_catalog_sync:status()),
     ok = lg_config:unset(catalog_fetch_timeout_ms).
+
+%% 运行参数调整目录导入超时：大文件导入可在控制台调大
+import_timeout_config() ->
+    ?assertEqual(900000, lg_config:get(catalog_import_timeout_ms)),
+    ok = lg_config:set(catalog_import_timeout_ms, 1000),
+    ?assertEqual(1000, lg_config:get(catalog_import_timeout_ms)),
+    {ok, _} = lg_catalog_sync:import(iolist_to_binary(json:encode(big(1)))),
+    ok = lg_config:unset(catalog_import_timeout_ms).
 
 %% T33：拉取的同步要删除现有 L0 模型 30% 以上时中止（现有目录保留、记为失败）；手动导入不受限
 sync_aborts_mass_removal() ->
@@ -209,7 +230,9 @@ interval_reread() ->
     %% 关闭期间每分钟检查一次配置；这里直接触发这次检查
     lg_catalog_sync ! check,
     receive served -> ok after 5000 -> error(no_periodic_sync) end,
+    wait_sync_done(),
     receive served -> ok after 5000 -> error(no_second_sync) end,
+    wait_sync_done(),
     ?assertMatch(#{status := ok, source := <<"http://127.0.0.1:", _/binary>>}, lg_catalog_sync:status()),
     ?assertEqual(3, length(lg_catalog:models())),
     ok = lg_config:set(catalog_sync_interval_ms, 0),
@@ -219,3 +242,18 @@ interval_reread() ->
     receive served -> error(still_syncing) after 500 -> ok end,
     ok = lg_config:unset(catalog_sync_interval_ms),
     ok = lg_config:unset(catalog_url).
+
+%% served 只表示 HTTP 响应已发出；等事务收尾完成，状态退出 running 后再断言
+wait_sync_done() ->
+    wait_sync_done(100).
+
+wait_sync_done(N) when N =< 0 ->
+    error(sync_status_stuck_running);
+wait_sync_done(N) ->
+    case lg_catalog_sync:status() of
+        #{status := running} ->
+            timer:sleep(20),
+            wait_sync_done(N - 1);
+        _ ->
+            ok
+    end.
