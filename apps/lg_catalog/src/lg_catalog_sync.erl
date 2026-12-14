@@ -14,7 +14,7 @@
 -export([start_link/0, sync/0, sync/1, status/0, import/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
--define(FETCH_TIMEOUT, 60000).
+-define(IMPORT_TIMEOUT, 60000).
 -define(CHECK_MS, 60000).          %% 定时同步关闭时检查配置的间隔
 -define(MAX_REMOVE_RATIO, 0.3).    %% 拉取的同步最多删除现有 L0 模型的比例
 
@@ -33,7 +33,8 @@ sync() ->
 
 -spec sync(binary()) -> {ok, map()} | {error, term()}.
 sync(Url) ->
-    gen_server:call(?MODULE, {sync, Url}, ?FETCH_TIMEOUT * 2).
+    Timeout = lg_config:get(catalog_fetch_timeout_ms),
+    gen_server:call(?MODULE, {sync, Url}, Timeout + 60000).
 
 %% @doc 最近一次同步结果。
 -spec status() -> map().
@@ -46,7 +47,7 @@ status() ->
 %% @doc 直接导入 models.dev 格式的 JSON（离线环境 / 测试）。
 -spec import(binary()) -> {ok, map()} | {error, term()}.
 import(Json) ->
-    gen_server:call(?MODULE, {import, Json}, ?FETCH_TIMEOUT).
+    gen_server:call(?MODULE, {import, Json}, ?IMPORT_TIMEOUT).
 
 %%====================================================================
 %% gen_server
@@ -116,12 +117,13 @@ src(import) -> <<"import">>;
 src(Url) -> Url.
 
 fetch(Url) ->
+    Timeout = lg_config:get(catalog_fetch_timeout_ms),
     %% 系统没有 CA 证书时 cacerts_get/0 会崩溃，转成同步失败而不是让 gen_server 崩溃（接口 500）
     try tls_opts() of
         Tls ->
             UA = [{"user-agent", binary_to_list(U)} || U <- [lg_config:get(user_agent)], is_binary(U), U =/= <<>>],
             Req = {binary_to_list(Url), [{"accept", "application/json"} | UA]},
-            HttpOpts = [{timeout, ?FETCH_TIMEOUT}, {connect_timeout, 10000}, {ssl, Tls}],
+            HttpOpts = [{timeout, Timeout}, {connect_timeout, 10000}, {ssl, Tls}],
             case httpc:request(get, Req, HttpOpts, [{body_format, binary}]) of
                 {ok, {{_, 200, _}, _Headers, Body}} -> {ok, Body};
                 {ok, {{_, Code, _}, _Headers, _Body}} -> {error, {http_status, Code}};

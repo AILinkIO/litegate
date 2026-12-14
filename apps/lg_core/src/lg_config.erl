@@ -33,6 +33,7 @@ defaults() ->
       %% models.dev 同步
       catalog_url => <<"https://models.dev/api.json">>,
       catalog_sync_interval_ms => 0,          %% 0 = 不自动同步
+      catalog_fetch_timeout_ms => 900000,     %% 目录响应整体超时（15 分钟）；网速慢 / 大文件时可调大
       %% 上游请求
       upstream_connect_timeout_ms => 10000,
       upstream_timeout_ms => 300000,

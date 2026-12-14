@@ -5,6 +5,14 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.7.1 — 2026-12-14
+
+### Changed
+
+- **Configurable models.dev sync timeout, defaulting to 15 minutes**: the new runtime parameter `catalog_fetch_timeout_ms`
+  (default `900000`) can be changed in the console or with `LITEGATE_CATALOG_FETCH_TIMEOUT_MS`; slow catalog responses and
+  large files no longer hit a fixed 60-second timeout.
+
 ## 1.7.0 — 2026-12-14
 
 ### Added

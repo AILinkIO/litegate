@@ -5,6 +5,13 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.7.1 — 2026-12-14
+
+### 变更
+
+- **models.dev 同步超时可配置，默认 15 分钟**：新增运行参数 `catalog_fetch_timeout_ms`（缺省 `900000`），
+  控制台或环境变量 `LITEGATE_CATALOG_FETCH_TIMEOUT_MS` 都能调整；目录响应慢、文件较大时不会再固定在 60 秒超时。
+
 ## 1.7.0 — 2026-12-14
 
 ### 新增

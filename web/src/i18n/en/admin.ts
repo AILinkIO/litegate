@@ -41,6 +41,7 @@ export default {
   '请求体上限（字节）': 'Max request body size (bytes)',
   'models.dev 数据地址': 'models.dev data URL',
   '自动同步模型目录的间隔（毫秒），0 为不自动同步': 'Model catalog auto-sync interval (ms); 0 disables auto-sync',
+  'models.dev 同步的响应超时（毫秒）': 'models.dev sync response timeout (ms)',
   '上游连接超时（毫秒）': 'Upstream connect timeout (ms)',
   '上游报错解释：客户端收到的上游错误首行是上游原话与编号，第二行 litegate: 给出解释与建议；上下文超长改成客户端协议认的写法（客户端会压缩后重试）。关闭后原样转发上游错误':
     'Explain upstream errors: the first line of an upstream error the client receives is the upstream\'s own words with its codes, the second line (litegate:) explains it and says what to do; context-length errors are rewritten the way the client\'s protocol says them (the client compacts and retries). Off forwards upstream errors as they came',

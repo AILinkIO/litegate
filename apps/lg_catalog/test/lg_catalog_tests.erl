@@ -24,6 +24,7 @@ catalog_test_() ->
       ?_test(protocol()),
       ?_test(bad_input()),
       ?_test(sync_aborts_mass_removal()),
+      {timeout, 30, ?_test(fetch_timeout_config())},
       {timeout, 30, ?_test(interval_reread())}]}.
 
 fixture() ->
@@ -137,22 +138,29 @@ bad_input() ->
 
 %% 本地 HTTP 服务：每个连接回同一个 JSON 体，每服务一次给测试进程发 served
 serve(Data) ->
+    serve(Data, 0).
+
+serve(Data, DelayMs) ->
     Body = iolist_to_binary(json:encode(Data)),
     Parent = self(),
     {ok, L} = gen_tcp:listen(0, [binary, {active, false}, {reuseaddr, true}, {ip, {127, 0, 0, 1}}]),
     {ok, Port} = inet:port(L),
-    _ = spawn_link(fun() -> accept_loop(L, Body, Parent) end),
+    _ = spawn_link(fun() -> accept_loop(L, Body, Parent, DelayMs) end),
     iolist_to_binary(["http://127.0.0.1:", integer_to_list(Port), "/api.json"]).
 
-accept_loop(L, Body, Parent) ->
+accept_loop(L, Body, Parent, DelayMs) ->
     case gen_tcp:accept(L) of
         {ok, S} ->
             _ = recv_head(S, <<>>),
+            case DelayMs of
+                0 -> ok;
+                _ -> timer:sleep(DelayMs)
+            end,
             _ = gen_tcp:send(S, ["HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: ",
                                  integer_to_list(byte_size(Body)), "\r\n\r\n", Body]),
             _ = gen_tcp:close(S),
             Parent ! served,
-            accept_loop(L, Body, Parent);
+            accept_loop(L, Body, Parent, DelayMs);
         _ ->
             ok
     end.
@@ -171,6 +179,15 @@ big(N) ->
     #{<<"big">> => #{<<"name">> => <<"Big">>,
                      <<"models">> => maps:from_list([{<<"m", (integer_to_binary(I))/binary>>, #{<<"name">> => <<"M">>}}
                                                      || I <- lists:seq(1, N)])}}.
+
+%% 运行参数调整目录拉取超时：慢响应超过时限时同步失败，不再等 60 秒
+fetch_timeout_config() ->
+    ok = lg_config:set(catalog_fetch_timeout_ms, 100),
+    T0 = lg_time:now_ms(),
+    ?assertMatch({error, timeout}, lg_catalog_sync:sync(serve(big(1), 1000))),
+    ?assert(lg_time:now_ms() - T0 < 5000),
+    ?assertMatch(#{status := error, error := <<"timeout">>}, lg_catalog_sync:status()),
+    ok = lg_config:unset(catalog_fetch_timeout_ms).
 
 %% T33：拉取的同步要删除现有 L0 模型 30% 以上时中止（现有目录保留、记为失败）；手动导入不受限
 sync_aborts_mass_removal() ->
