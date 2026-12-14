@@ -5,6 +5,21 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.6.3 — 2026-12-14
+
+### Changed
+
+- **Storage engine**: Bitcask `13.2.0` → `16.0.0` (across 15.0.0 / 15.1.0 / 15.2.0 / 16.0.0; 13.3.0 and 14.0.0 were never released and
+  went into 15.0.0). The embedded libbitcask goes `13.1.2` → `15.0.0` (its C++ ABI changes do not matter here: it is built from source and
+  linked statically). This project uses only KV and search (`get` / `put` / `put_batch_atomic` / `range_fold` / `search_text` / `merge`
+  …); those interfaces and the on-disk format are unchanged, so existing data is used as is and no adaptation code is needed. The only
+  relevant changes in between: range scans use the zero-allocation batch view (same semantics), and the query cache is invalidated when
+  statistics are rebased; boolean / phrase / near / fuzzy / wildcard search now score with global statistics (this project only uses
+  `search_text`, so it is unaffected). 16.0.0 splits vector generation (embedding providers, local llama.cpp) into `apps/bitcask_vector`;
+  this project uses no embedder and does not need that dependency.
+- If your machine already fetched dependencies at 13.2.0, run `rebar3 upgrade bitcask` after changing the tag (or `rebar3 unlock bitcask` and
+  delete `_build/default/lib/bitcask`) before compiling.
+
 ## 1.6.2 — 2026-12-14
 
 ### Fixed

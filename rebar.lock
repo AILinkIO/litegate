@@ -6,7 +6,7 @@
   0},
  {<<"bitcask">>,
   {git_subdir,"https://github.com/DavidAlphaFox/bitcask.git",
-              {ref,"f3ec8b63a571158691abb40d7200643309482e77"},
+              {ref,"fd94c8c90df4d5dab3ab42738b65a951f84374eb"},
               "apps/bitcask"},
   0},
  {<<"cowboy">>,{pkg,<<"cowboy">>,<<"2.13.0">>},0},

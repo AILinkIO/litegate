@@ -5,6 +5,19 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.6.3 — 2026-12-14
+
+### 变更
+
+- **存储引擎**：Bitcask `13.2.0` → `16.0.0`（跨 15.0.0 / 15.1.0 / 15.2.0 / 16.0.0；13.3.0、14.0.0 没发出去，并入 15.0.0）。
+  内嵌的 libbitcask `13.1.2` → `15.0.0`（上游 C++ ABI 变化对本项目无影响：从源码编、静态带入）。本项目只用 KV 与检索
+  （`get` / `put` / `put_batch_atomic` / `range_fold` / `search_text` / `merge` 等），这些接口与盘上格式都没变，数据直接沿用，
+  不用适配代码。中间版本里与本项目相关的只有：范围扫描改用免分配的批视图（语义不变）、查询缓存在统计重定基准时整体失效；
+  布尔 / 短语 / 近邻 / 模糊 / 通配检索改用全局统计打分（本项目只用 `search_text`，不受影响）。
+  16.0.0 把向量生成（embedding provider、本地 llama.cpp）拆到 `apps/bitcask_vector`，本项目不用 embedder，不需要加这个依赖。
+- 本机已按 13.2.0 拉过依赖时，改 tag 后要 `rebar3 upgrade bitcask`（或 `rebar3 unlock bitcask` 并删掉
+  `_build/default/lib/bitcask`）再编译。
+
 ## 1.6.2 — 2026-12-14
 
 ### 修复
