@@ -11,19 +11,23 @@
 %% 改为 Chat chunk map（不编码，供 Responses 转换的第二级直接消费），[DONE] 帧不输出。
 -module(lg_stream).
 
--export([looped/1, new/1, feed/2, feed_decoded/3, map_output/1, finish/1, output_started/1]).
+-export([looped/1, stopped/1, new/1, feed/2, feed_decoded/3, map_output/1, finish/1, output_started/1]).
 
 -type format() :: openai | anthropic.
 -type opts() :: #{client := format(), upstream := format(),
                   include_usage => boolean(),   %% 客户端要求 stream_options.include_usage
                   strip_usage => boolean(),     %% usage 块是网关注入的，不转发给客户端
-                  loop_guard => boolean()}.     %% 复读检测开关（默认关）
+                  loop_guard => boolean(),      %% 复读检测与推理失控保护的开关（默认关）
+                  reasoning_guard => non_neg_integer()}.  %% 推理失控阈值（约合 token，0 = 关；缺省取运行参数 reasoning_guard_tokens）
 -type result() :: #{usage := lg_usage:usage(), text := binary(),
                     finish_reason := binary() | null, model := binary(), id := binary(),
                     error := map() | undefined}.
 %% 同协议透传时转发的原始帧；{encode, Event} 表示事件已被改写（think 拆分 / 结构化输出），按解码后的 map 重新编码
 -type raw() :: binary() | {encode, binary() | undefined}.
 -export_type([opts/0, result/0, raw/0]).
+
+-define(BYTES_PER_TOKEN, 4).
+-define(DEFAULT_REASONING_GUARD, 16000).
 
 -record(st, {
     client :: format(),
@@ -48,6 +52,9 @@
     %% 复读检测：loop 为 lg_loop 状态；an_open 为 Anthropic 同协议透传时尚未关闭的内容块
     loop :: lg_loop:state() | undefined,
     an_open = none :: none | integer(),
+    %% 推理失控保护：{阈值字节, 自上次正文 / 工具调用以来累计的推理字节}；runaway 为已判定失控
+    rguard :: {pos_integer(), non_neg_integer()} | undefined,
+    runaway = false :: boolean(),
     out = frames :: frames | map            %% map：openai 客户端输出 Chat chunk map 而非 SSE 帧
 }).
 
@@ -60,11 +67,35 @@ new(#{client := C, upstream := U} = Opts) ->
         loop = case maps:get(loop_guard, Opts, false) of
                    true -> lg_loop:new();
                    false -> undefined
-               end}.
+               end,
+        rguard = case maps:get(loop_guard, Opts, false) of
+                     true -> rguard(maps:get(reasoning_guard, Opts, config_reasoning_guard()));
+                     false -> undefined
+                 end}.
 
-%% @doc 是否已判定为复读（调用方随后结束上游流并调用 finish/1）。
+%% 推理失控阈值：按约 4 字节 / token 换成字节（中文约 3 字节一个字、一个字常常不到一个 token，
+%% 所以实际 token 数只会比阈值多，判定偏保守）
+rguard(N) when is_integer(N), N > 0 -> {N * ?BYTES_PER_TOKEN, 0};
+rguard(_) -> undefined.
+
+config_reasoning_guard() ->
+    case catch lg_config:get(reasoning_guard_tokens) of
+        N when is_integer(N) -> N;
+        _ -> ?DEFAULT_REASONING_GUARD
+    end.
+
+%% @doc 是否已判定为复读或推理失控（调用方随后结束上游流并调用 finish/1）。
 -spec looped(#st{}) -> boolean().
-looped(#st{loop = L}) -> lg_loop:looped(L).
+looped(S) -> stopped(S) =/= false.
+
+%% @doc 提前结束的原因：loop = 复读；reasoning = 推理失控（连续推理超过阈值仍没有正文或工具调用）。
+-spec stopped(#st{}) -> false | loop | reasoning.
+stopped(#st{runaway = true}) -> reasoning;
+stopped(#st{loop = L}) ->
+    case lg_loop:looped(L) of
+        true -> loop;
+        false -> false
+    end.
 
 %% @doc openai 客户端的输出改为 Chat chunk map（见模块说明）。
 -spec map_output(#st{}) -> #st{}.
@@ -82,8 +113,8 @@ feed(#{data := Data, raw := Raw}, S) ->
 
 %% @doc 已解码的事件：Raw 为同协议透传时转发的帧，J 为解码后的 data（[DONE]、无 data、非 JSON 时为 undefined）。
 -spec feed_decoded(raw(), term(), #st{}) -> {[iodata() | map()], #st{}}.
-feed_decoded(Raw, J, #st{loop = L} = S) when L =/= undefined ->
-    case lg_loop:looped(L) of
+feed_decoded(Raw, J, #st{loop = L, rguard = G} = S) when L =/= undefined; G =/= undefined ->
+    case looped(S) of
         true -> {[], S};
         false -> feed1(Raw, J, S)
     end;
@@ -94,11 +125,13 @@ feed1(Raw, J, S) when is_map(J) -> handle(J, Raw, S);
 feed1(_Raw, _J, S) -> {[], S}.
 
 -spec finish(#st{}) -> {[iodata() | map()], result()}.
-%% 判定为复读后结束：按客户端格式补齐结束帧，结束原因为长度上限
-finish(#st{loop = L} = S0) when L =/= undefined ->
-    case lg_loop:looped(L) of
-        true -> finish_looped(S0#st{loop = undefined});
-        false -> finish(S0#st{loop = undefined})
+%% 判定为复读 / 推理失控后结束：按客户端格式补齐结束帧，结束原因为长度上限；结果里分别标 loop_detected / reasoning_runaway
+finish(#st{loop = L, rguard = G} = S0) when L =/= undefined; G =/= undefined ->
+    S1 = S0#st{loop = undefined, rguard = undefined, runaway = false},
+    case stopped(S0) of
+        loop -> finish_looped(S1, loop_detected);
+        reasoning -> finish_looped(S1, reasoning_runaway);
+        false -> finish(S1)
     end;
 finish(#st{client = openai, upstream = openai} = S) ->
     {done(S), result(S)};
@@ -121,12 +154,12 @@ finish(#st{client = anthropic, upstream = openai} = S0) ->
     Stop = event(<<"message_stop">>, #{}),
     {Start ++ Close ++ [Delta, Stop], result(S2)}.
 
-finish_looped(#st{client = openai} = S0) ->
+finish_looped(#st{client = openai} = S0, Flag) ->
     S = S0#st{finish = <<"length">>},
     Stop = chunk(S, [#{<<"index">> => 0, <<"delta">> => #{}, <<"finish_reason">> => <<"length">>}]),
     {Tail, R} = finish(S),
-    {[Stop | Tail], R#{loop_detected => true}};
-finish_looped(#st{client = anthropic, upstream = anthropic, an_open = Open} = S0) ->
+    {[Stop | Tail], R#{Flag => true}};
+finish_looped(#st{client = anthropic, upstream = anthropic, an_open = Open} = S0, Flag) ->
     S = S0#st{finish = <<"max_tokens">>},
     Close = case Open of
                 none -> [];
@@ -135,10 +168,10 @@ finish_looped(#st{client = anthropic, upstream = anthropic, an_open = Open} = S0
     Delta = event(<<"message_delta">>,
                   #{<<"delta">> => #{<<"stop_reason">> => <<"max_tokens">>, <<"stop_sequence">> => null},
                     <<"usage">> => #{<<"output_tokens">> => maps:get(output, usage(S), 0)}}),
-    {Close ++ [Delta, event(<<"message_stop">>, #{})], (result(S))#{loop_detected => true}};
-finish_looped(#st{client = anthropic} = S) ->
+    {Close ++ [Delta, event(<<"message_stop">>, #{})], (result(S))#{Flag => true}};
+finish_looped(#st{client = anthropic} = S, Flag) ->
     {Frames, R} = finish(S#st{finish = <<"length">>}),
-    {Frames, R#{loop_detected => true}}.
+    {Frames, R#{Flag => true}}.
 
 %%====================================================================
 %% 各组合的事件处理
@@ -311,12 +344,16 @@ acc_openai(J, S) ->
         [C | _] when is_map(C) ->
             D = maps:get(<<"delta">>, C, #{}),
             S3a = case is_map(D) andalso maps:get(<<"content">>, D, null) of
-                      T when is_binary(T) -> loop_feed(T, S2#st{text = [S2#st.text, binary:copy(T)]});
+                      T when is_binary(T) -> answer(T, loop_feed(T, S2#st{text = [S2#st.text, binary:copy(T)]}));
                       _ -> S2
                   end,
+            S3b = case is_map(D) andalso maps:get(<<"tool_calls">>, D, null) of
+                      [_ | _] -> answer(tool, S3a);
+                      _ -> S3a
+                  end,
             S3 = case is_map(D) andalso maps:get(<<"reasoning_content">>, D, null) of
-                     RT when is_binary(RT) -> loop_feed(RT, S3a);
-                     _ -> S3a
+                     RT when is_binary(RT) -> reasoning(RT, loop_feed(RT, S3b));
+                     _ -> S3b
                  end,
             S3o = S3#st{output = S3#st.output orelse delta_has_output(D)},
             case maps:get(<<"finish_reason">>, C, null) of
@@ -332,12 +369,15 @@ acc_anthropic(#{<<"type">> := <<"message_start">>, <<"message">> := M}, S) ->
          usage_an = lg_usage:merge_anthropic(S#st.usage_an, maps:get(<<"usage">>, M, null))};
 acc_anthropic(#{<<"type">> := <<"content_block_delta">>,
                 <<"delta">> := #{<<"type">> := <<"text_delta">>, <<"text">> := T}}, S) ->
-    loop_feed(T, S#st{text = [S#st.text, binary:copy(T)], output = S#st.output orelse T =/= <<>>});
+    answer(T, loop_feed(T, S#st{text = [S#st.text, binary:copy(T)], output = S#st.output orelse T =/= <<>>}));
 acc_anthropic(#{<<"type">> := <<"content_block_delta">>,
                 <<"delta">> := #{<<"type">> := <<"thinking_delta">>, <<"thinking">> := T}}, S) when is_binary(T) ->
-    loop_feed(T, S#st{output = true});
+    reasoning(T, loop_feed(T, S#st{output = true}));
+acc_anthropic(#{<<"type">> := <<"content_block_delta">>,
+                <<"delta">> := #{<<"type">> := <<"input_json_delta">>}}, S) ->
+    answer(tool, S#st{output = true});
 acc_anthropic(#{<<"type">> := <<"content_block_delta">>}, S) ->
-    %% thinking_delta / input_json_delta 等也算首个输出
+    %% signature_delta 等也算首个输出
     S#st{output = true};
 acc_anthropic(#{<<"type">> := <<"message_delta">>} = J, S) ->
     Finish = case maps:get(<<"delta">>, J, #{}) of
@@ -353,6 +393,17 @@ acc_anthropic(_, S) ->
 
 loop_feed(_T, #st{loop = undefined} = S) -> S;
 loop_feed(T, #st{loop = L} = S) -> S#st{loop = lg_loop:feed(T, L)}.
+
+%% 推理失控保护：累计连续的推理字节，超过阈值即判定失控
+reasoning(_T, #st{rguard = undefined} = S) -> S;
+reasoning(T, #st{rguard = {Limit, Run}} = S) ->
+    Run1 = Run + byte_size(T),
+    S#st{rguard = {Limit, Run1}, runaway = S#st.runaway orelse Run1 >= Limit}.
+
+%% 出现正文或工具调用：连续推理计数清零
+answer(_, #st{rguard = undefined} = S) -> S;
+answer(<<>>, S) -> S;
+answer(_, #st{rguard = {Limit, _}} = S) -> S#st{rguard = {Limit, 0}}.
 
 %% @doc 是否已出现首个实际输出（用于 TTFT；只含角色的首块、message_start 不算）。
 -spec output_started(#st{}) -> boolean().

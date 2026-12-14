@@ -5,6 +5,23 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.7.0 — 2026-12-14
+
+### Added
+
+- **Streaming runaway-reasoning guard**: when the model has reasoned for about `reasoning_guard_tokens` tokens in a row (default 16000,
+  estimated at 4 bytes per token) without any answer text or tool call, the gateway closes the upstream stream and ends the response
+  early instead of waiting for the upstream output limit. Trigger: one Codex request on glm-5.3-flash reasoned for 22 minutes,
+  128,000 reasoning tokens and no answer at all, and was finally cut off as `max_output_tokens`; that reasoning was not verbatim
+  repetition, so the repetition guard did not catch it.
+  - Responses clients get `response.failed` with `error.code = reasoning_runaway` and a plain-language `error.message`
+    (language follows Accept-Language); retrying is safe. OpenAI / Anthropic clients behave as with the repetition guard
+    (`length` / `max_tokens`).
+  - Any answer text or tool call resets the count; only streaming paths are covered (not Responses passthrough).
+  - Shares the per-route switch `loop_guard` with the repetition guard; set the runtime parameter `reasoning_guard_tokens = 0` to turn it off.
+  - Request logs gain `reasoning_runaway`; the log detail shows "Runaway reasoning, stopped early" next to the finish reason, and the
+    narrative has an explanation line.
+
 ## 1.6.3 — 2026-12-14
 
 ### Changed

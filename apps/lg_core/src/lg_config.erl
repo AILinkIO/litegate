@@ -63,6 +63,9 @@ defaults() ->
       patience_rounds => 1,
       %% 流式复读检测：同一片段（≥ 8 字节）连续重复、或同一行在最近 2×N 行中出现 N 次即判定为复读并结束输出
       loop_repeat => 30,
+      %% 流式推理失控保护：连续推理约 N 个 token（按 4 字节 / token 估）仍没有正文或工具调用即结束输出；0 = 关。
+      %% 与复读检测共用路由开关 loop_guard
+      reasoning_guard_tokens => 16000,
       keepalive_ms => 15000,
       %% 敏感信息脱敏（Key / 路由选项 redact 开启）：自定义规则 JSON 数组 [{"name": …, "pattern": 正则}]；
       %% 额外启用的个人信息类别，逗号分隔：id_card, bank_card, phone

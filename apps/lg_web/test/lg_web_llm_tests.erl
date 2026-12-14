@@ -54,6 +54,7 @@ web_test_() ->
               ?_test(unfit_learning(Ctx)),
               ?_test(patience_retry(Ctx)),
               ?_test(loop_guard(Ctx)),
+              ?_test(reasoning_guard(Ctx)),
               ?_test(redaction(Ctx)),
               ?_test(redaction_ner(Ctx)),
               ?_test(sessions_view(Ctx)),
@@ -1346,6 +1347,51 @@ loop_guard(#{key := K} = Ctx) ->
     {Evs3, _} = lg_sse:parse(Sse3),
     ?assertEqual(81, length(Evs3)),
     {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"loop_guard">> => null}}).
+
+%% 流式推理失控保护：连续推理超过 reasoning_guard_tokens 仍没有回答时提前结束
+%% （Responses：response.failed，error.code = reasoning_runaway；Chat：length）
+reasoning_guard(#{key := K} = Ctx) ->
+    application:set_env(lg_core, reasoning_guard_tokens, 10),
+    try
+        Think = [iolist_to_binary(lg_sse:encode(json:encode(
+                    #{<<"id">> => <<"c">>, <<"model">> => <<"up">>,
+                      <<"choices">> => [#{<<"index">> => 0, <<"delta">> => #{<<"reasoning_content">> =>
+                                                                  iolist_to_binary(io_lib:format("hmm, step ~b. ", [I]))}}]})))
+                 || I <- lists:seq(1, 40)] ++ sse_chunks([<<"late answer">>]),
+        %% Responses 客户端 → Chat 上游（转换）
+        reset_upstream(),
+        lg_mock_upstream:expect({sse, Think}),
+        {200, H, Sse} = post(Ctx, <<"/v1/responses">>, K,
+                             #{<<"model">> => <<"gpt">>, <<"input">> => <<"hi">>, <<"stream">> => true}),
+        {Evs, _} = lg_sse:parse(Sse),
+        Last = json:decode(maps:get(data, lists:last(Evs))),
+        ?assertMatch(#{<<"type">> := <<"response.failed">>,
+                       <<"response">> := #{<<"status">> := <<"failed">>,
+                                           <<"error">> := #{<<"code">> := <<"reasoning_runaway">>,
+                                                            <<"message">> := <<"litegate: ", _/binary>>}}}, Last),
+        ?assertNot(lists:member(<<"response.incomplete">>, [T || #{event := T} <- Evs])),
+        Log = wait_log(proplists:get_value(<<"x-request-id">>, H)),
+        ?assertMatch(#{reasoning_runaway := true}, Log),
+        ?assertNot(maps:is_key(loop_detected, Log)),
+        %% Chat 客户端：length 结束，后面的回答不再转发
+        reset_upstream(),
+        lg_mock_upstream:expect({sse, Think}),
+        {200, H2, Sse2} = post(Ctx, <<"/v1/chat/completions">>, K, (chat(<<"gpt">>))#{<<"stream">> => true}),
+        {Evs2, _} = lg_sse:parse(Sse2),
+        Chunks = [json:decode(D) || #{data := D} <- Evs2, D =/= <<"[DONE]">>],
+        ?assertEqual([<<"length">>], [F || #{<<"choices">> := [#{<<"finish_reason">> := F}]} <- Chunks, F =/= null]),
+        ?assertEqual(nomatch, binary:match(Sse2, <<"late answer">>)),
+        ?assertMatch(#{reasoning_runaway := true, finish_reason := <<"length">>},
+                     wait_log(proplists:get_value(<<"x-request-id">>, H2))),
+        %% 阈值 0 = 关
+        application:set_env(lg_core, reasoning_guard_tokens, 0),
+        reset_upstream(),
+        lg_mock_upstream:expect({sse, Think}),
+        {200, _, Sse3} = post(Ctx, <<"/v1/chat/completions">>, K, (chat(<<"gpt">>))#{<<"stream">> => true}),
+        ?assertNotEqual(nomatch, binary:match(Sse3, <<"late answer">>))
+    after
+        application:unset_env(lg_core, reasoning_guard_tokens)
+    end.
 
 %% 敏感信息脱敏：按路由或 Key 开启；上游看到占位符，客户端拿到原值，日志里是脱敏后的内容
 redaction(#{key := K} = Ctx) ->

@@ -170,6 +170,7 @@ export default {
   '错误': 'Error',
   '结束原因': 'Finish reason',
   '复读，提前结束': 'Repetition, stopped early',
+  '推理过长，提前结束': 'Runaway reasoning, stopped early',
   '图片': 'Images',
   '字符数': 'Characters',
   '输入 {input} · 缓存读 {cr} · 缓存写 {cw} · 输出 {output}': 'In {input} · Cache read {cr} · Cache write {cw} · Out {output}',

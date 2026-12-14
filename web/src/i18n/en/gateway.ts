@@ -91,7 +91,7 @@ export default {
   '运行参数 slm_enabled 关着': 'setting slm_enabled is off',
   '运行参数 slm_url 为空': 'setting slm_url is empty',
   '流式复读检测': 'Streaming repetition guard',
-  '模型陷入重复输出时提前结束': 'Stop early when the model gets stuck repeating itself',
+  '模型陷入重复输出、或长时间只推理不回答时提前结束': 'Stop early when the model repeats itself or keeps reasoning without answering',
   '可调用的 API Key': 'Allowed API Keys',
   '指定 Key': 'Selected keys',
   '选择 Key': 'Select key',

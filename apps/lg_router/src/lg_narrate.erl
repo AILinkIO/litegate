@@ -350,6 +350,18 @@ result(L, #{credential := C} = Log, Name) ->
                {true, _} -> [line(warn, <<"输出陷入复读，网关提前结束（结束原因记为长度上限）"/utf8>>)];
                _ -> []
            end,
+    Runaway = case {maps:get(reasoning_runaway, Log, false), maps:get(format, Log, undefined)} of
+                  {true, responses} when L =:= en ->
+                      [line(warn, <<"The model kept reasoning without producing an answer; the gateway ended it early "
+                                    "and told the client with response.failed (safe to retry)">>)];
+                  {true, responses} ->
+                      [line(warn, <<"模型推理过长、迟迟没有给出回答，网关提前结束，并以 response.failed 告知客户端（可重试）"/utf8>>)];
+                  {true, _} when L =:= en ->
+                      [line(warn, <<"The model kept reasoning without producing an answer; the gateway ended it early "
+                                    "(finish reason recorded as the length limit)">>)];
+                  {true, _} -> [line(warn, <<"模型推理过长、迟迟没有给出回答，网关提前结束（结束原因记为长度上限）"/utf8>>)];
+                  _ -> []
+              end,
     Redacted = case maps:get(redacted, Log, undefined) of
                    1 when L =:= en ->
                        [line(info, <<"1 piece of sensitive information in the request was sent upstream as a placeholder "
@@ -373,7 +385,7 @@ result(L, #{credential := C} = Log, Name) ->
                    line(ok, [Name(C), <<"（"/utf8>>, maps:get(upstream_model, Log, <<>>), <<"）用 "/utf8>>,
                              secs(zh, maps:get(duration_ms, Log, 0)), <<"完成回答"/utf8>>, Ttft, Usage, Cost])
            end,
-    Redacted ++ Loop ++ [Done];
+    Redacted ++ Loop ++ Runaway ++ [Done];
 result(_, _, _) ->
     [].
 

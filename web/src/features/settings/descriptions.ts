@@ -39,6 +39,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   patience_ms: tk('所有候选都繁忙（5xx、超时、网络错误、短时限流）且客户端还没收到内容时，等待多久（毫秒）后整轮再试；0 为关闭'),
   patience_rounds: tk('整轮重试最多几轮'),
   loop_repeat: tk('流式复读检测：同一片段连续重复、或同一行在最近 2×N 行中出现 N 次即结束输出（可按路由关闭）'),
+  reasoning_guard_tokens: tk('流式推理失控保护：连续推理约 N 个 token 仍没有正文或工具调用即结束输出；0 为关闭（与复读检测共用路由开关）'),
   stream_hold_ms: tk('流式请求等待上游开流超过此时长（毫秒）时，先向客户端发 200 与保活注释，避免客户端超时'),
   stream_hold_max_ms: tk('开流前等待总上限（毫秒，含排队与候选回退）：超过后不再尝试新候选，以 504 结束；0 为不限'),
   keepalive_ms: tk('流式输出中上游超过此时长（毫秒）无数据时，向客户端写保活注释'),
@@ -69,7 +70,7 @@ export const CHOICES: Record<string, { value: string; label: string }[]> = {
 export const GROUPS: { title: string; keys: string[] }[] = [
   { title: tk('上游请求'), keys: ['upstream_connect_timeout_ms', 'upstream_timeout_ms', 'user_agent', 'route_max_attempts', 'route_cooldown_ms',
     'patience_ms', 'patience_rounds', 'queue_limit', 'queue_wait_ms', 'probe_interval_ms', 'error_explain', 'error_show_credential'] },
-  { title: tk('流式'), keys: ['stream_hold_ms', 'stream_hold_max_ms', 'keepalive_ms', 'loop_repeat'] },
+  { title: tk('流式'), keys: ['stream_hold_ms', 'stream_hold_max_ms', 'keepalive_ms', 'loop_repeat', 'reasoning_guard_tokens'] },
   { title: tk('规则路由'), keys: ['intent_timeout_ms', 'timezone_offset_min', 'laya_enabled', 'laya_url', 'laya_min_prob', 'laya_timeout_ms', 'decision_min_prob', 'decision_timeout_ms'] },
   { title: tk('本地小模型'), keys: ['slm_enabled', 'slm_url', 'slm_model', 'slm_min_prob', 'slm_timeout_ms', 'slm_concurrency'] },
   { title: tk('额度与余额'), keys: ['plan_poll_interval_ms', 'balance_poll_interval_ms'] },

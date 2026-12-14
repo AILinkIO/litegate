@@ -34,6 +34,7 @@ record(#{id := Id, kind := Kind} = Ctx, F, Stream, Body, Out, Status) ->
                  queued_ms => maps:get(queued_ms, Out, undefined),
                  rounds => maps:get(rounds, Out, undefined),
                  loop_detected => case maps:get(loop_detected, Result, false) of true -> true; _ -> undefined end,
+                 reasoning_runaway => case maps:get(reasoning_runaway, Result, false) of true -> true; _ -> undefined end,
                  patience_ms => maps:get(patience_ms, Out, undefined),
                  redacted => case Ctx of #{redact := RMap} -> map_size(RMap); _ -> undefined end,
                  redaction => redaction(Ctx),

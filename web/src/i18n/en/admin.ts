@@ -99,6 +99,8 @@ export default {
   '整轮重试最多几轮': 'Max whole-round retries',
   '流式复读检测：同一片段连续重复、或同一行在最近 2×N 行中出现 N 次即结束输出（可按路由关闭）':
     'Stream repetition detection: stop output when a fragment repeats back-to-back or a line appears N times in the last 2×N lines (can be disabled per route)',
+  '流式推理失控保护：连续推理约 N 个 token 仍没有正文或工具调用即结束输出；0 为关闭（与复读检测共用路由开关）':
+    'Stream runaway-reasoning guard: stop output when the model has reasoned for about N tokens in a row without any answer text or tool call; 0 disables (shares the per-route switch with repetition detection)',
   '敏感信息脱敏的自定义规则（Key 或路由选项 redact 开启后生效）：JSON 数组，如 [{"name": "内部令牌", "pattern": "corp-[A-Za-z0-9]{24}"}]':
     'Custom redaction rules (active when the key or route option redact is on): JSON array, e.g. [{"name": "internal token", "pattern": "corp-[A-Za-z0-9]{24}"}]',
   '脱敏额外启用的个人信息类别，逗号分隔：id_card（身份证号）、bank_card（银行卡号）、phone（手机号）；默认不启用':

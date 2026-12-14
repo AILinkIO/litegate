@@ -279,7 +279,13 @@ en_result_test() ->
                  en(Ok)),
     ?assertMatch([_, {info, <<"1 piece of sensitive information in the request was sent upstream as a placeholder "
                               "and restored in the reply">>}, _],
-                 en(Ok#{redacted := 1, loop_detected := false})).
+                 en(Ok#{redacted := 1, loop_detected := false})),
+    %% 推理失控：Responses 写明以 response.failed 告知，其余协议记为长度上限
+    Run = maps:remove(redacted, Ok#{loop_detected := false, reasoning_runaway => true}),
+    ?assertMatch([_, {warn, <<"The model kept reasoning without producing an answer; the gateway ended it early "
+                              "(finish reason recorded as the length limit)">>}, _], en(Run)),
+    ?assertMatch([_, {warn, <<"The model kept reasoning without producing an answer; the gateway ended it early "
+                              "and told the client with response.failed (safe to retry)">>}, _], en(Run#{format => responses})).
 
 %% 英文输出里不应残留中文（除了日志里原样带入的字段）
 en_no_cjk_test() ->

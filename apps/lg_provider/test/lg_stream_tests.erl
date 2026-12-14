@@ -258,3 +258,78 @@ token_stream_binary_memory_test_() ->
                      error(timeout)
              end
      end}.
+
+%%====================================================================
+%% 推理失控保护：连续推理超过阈值（约合 token，按 4 字节 / token）仍没有正文 / 工具调用即提前结束
+%%====================================================================
+
+oa_chunk(Delta) ->
+    lg_sse:encode(json:encode(#{<<"id">> => <<"c1">>, <<"model">> => <<"m">>, <<"object">> => <<"chat.completion.chunk">>,
+                                <<"choices">> => [#{<<"index">> => 0, <<"finish_reason">> => null, <<"delta">> => Delta}]})).
+
+%% 每块 16 字节、内容各不相同（不触发复读检测）
+oa_reasoning(N) ->
+    [oa_chunk(#{<<"reasoning_content">> => iolist_to_binary(io_lib:format("think step ~3..0b. ", [I]))})
+     || I <- lists:seq(1, N)].
+
+%% 阈值 10 token = 40 字节：3 块推理就到
+runaway_openai_test() ->
+    Sse = iolist_to_binary(oa_reasoning(20) ++ [oa_chunk(#{<<"content">> => <<"never">>}), lg_sse:done()]),
+    {Out, R} = run(#{client => openai, upstream => openai, loop_guard => true, reasoning_guard => 10}, Sse),
+    Js = decode(Out),
+    ?assertEqual([<<"length">>], [F || #{<<"choices">> := [#{<<"finish_reason">> := F}]} <- Js, F =/= null]),
+    ?assertEqual(done, lists:last(Js)),
+    %% 判定后的块不再转发：只有前 3 块推理
+    ?assertEqual(3, length([x || #{<<"choices">> := [#{<<"delta">> := #{<<"reasoning_content">> := _}}]} <- Js])),
+    ?assertMatch(#{reasoning_runaway := true, finish_reason := <<"length">>}, R),
+    ?assertNot(maps:is_key(loop_detected, R)).
+
+stopped_reason_test() ->
+    S0 = lg_stream:new(#{client => openai, upstream => openai, loop_guard => true, reasoning_guard => 10}),
+    ?assertEqual(false, lg_stream:stopped(S0)),
+    {Evs, <<>>} = lg_sse:parse(iolist_to_binary(oa_reasoning(3))),
+    S1 = lists:foldl(fun(E, S) -> element(2, lg_stream:feed(E, S)) end, S0, Evs),
+    ?assertEqual(reasoning, lg_stream:stopped(S1)),
+    ?assert(lg_stream:looped(S1)).
+
+%% 正文 / 工具调用让计数清零：每段推理都没到阈值，不判定
+runaway_reset_by_answer_test() ->
+    Tool = oa_chunk(#{<<"tool_calls">> => [#{<<"index">> => 0, <<"id">> => <<"call_1">>,
+                                            <<"function">> => #{<<"name">> => <<"f">>, <<"arguments">> => <<"{}">>}}]}),
+    Sse = iolist_to_binary(oa_reasoning(2) ++ [oa_chunk(#{<<"content">> => <<"ok">>})]
+                           ++ oa_reasoning(2) ++ [Tool] ++ oa_reasoning(2) ++ [lg_sse:done()]),
+    {_, R} = run(#{client => openai, upstream => openai, loop_guard => true, reasoning_guard => 10}, Sse),
+    ?assertNot(maps:is_key(reasoning_runaway, R)),
+    %% 不清零时 6 块早就超了
+    {_, R2} = run(#{client => openai, upstream => openai, loop_guard => true, reasoning_guard => 10},
+                  iolist_to_binary(oa_reasoning(6) ++ [lg_sse:done()])),
+    ?assertMatch(#{reasoning_runaway := true}, R2).
+
+%% 关闭：阈值 0，或路由关掉 loop_guard
+runaway_disabled_test() ->
+    Sse = iolist_to_binary(oa_reasoning(50) ++ [lg_sse:done()]),
+    {Out0, R0} = run(#{client => openai, upstream => openai, loop_guard => true, reasoning_guard => 0}, Sse),
+    ?assertNot(maps:is_key(reasoning_runaway, R0)),
+    ?assertEqual(50, length([x || #{<<"choices">> := [#{<<"delta">> := #{<<"reasoning_content">> := _}}]} <- decode(Out0)])),
+    {_, R1} = run(#{client => openai, upstream => openai, loop_guard => false, reasoning_guard => 10}, Sse),
+    ?assertNot(maps:is_key(reasoning_runaway, R1)).
+
+%% Anthropic 上游的 thinking_delta：透传给 Anthropic 客户端时关闭打开的块、以 max_tokens 结束
+runaway_anthropic_test() ->
+    Ev = fun(T, D) -> lg_sse:encode(T, json:encode(D#{<<"type">> => T})) end,
+    Sse = iolist_to_binary(
+            [Ev(<<"message_start">>, #{<<"message">> => #{<<"id">> => <<"m">>, <<"model">> => <<"claude">>,
+                                                           <<"usage">> => #{<<"input_tokens">> => 3}}}),
+             Ev(<<"content_block_start">>, #{<<"index">> => 0,
+                                             <<"content_block">> => #{<<"type">> => <<"thinking">>, <<"thinking">> => <<>>}})]
+            ++ [Ev(<<"content_block_delta">>, #{<<"index">> => 0, <<"delta">> => #{<<"type">> => <<"thinking_delta">>,
+                                                                                 <<"thinking">> => <<"想一想这个问题。"/utf8>>}})
+                || _ <- lists:seq(1, 20)]
+            ++ [Ev(<<"content_block_stop">>, #{<<"index">> => 0}), Ev(<<"message_stop">>, #{})]),
+    {Out, R} = run(#{client => anthropic, upstream => anthropic, loop_guard => true, reasoning_guard => 10}, Sse),
+    {Evs, <<>>} = lg_sse:parse(Out),
+    Types = [T || #{event := T} <- Evs],
+    ?assertEqual([<<"content_block_stop">>, <<"message_delta">>, <<"message_stop">>], lists:nthtail(length(Types) - 3, Types)),
+    ?assertMatch(#{<<"delta">> := #{<<"stop_reason">> := <<"max_tokens">>}},
+                 json:decode(maps:get(data, lists:nth(length(Evs) - 1, Evs)))),
+    ?assertMatch(#{reasoning_runaway := true}, R).

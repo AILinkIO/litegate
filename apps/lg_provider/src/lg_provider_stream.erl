@@ -159,10 +159,11 @@ stream_next(#stream{http = Http, timeout = Timeout, idle = Idle} = S) ->
                     {done, Tail, Result} = stream_failed(S1#stream{http = done, buf = lg_sse:new()}, {too_large, Max}),
                     {done, Frames ++ Tail, Result};
                 true ->
-                    %% 复读：结束上游流，按正常结束收尾（结束帧由 lg_stream 按客户端格式补齐）
+                    %% 复读 / 推理失控：结束上游流，按正常结束收尾（结束帧由 lg_stream 按客户端格式补齐，
+                    %% 结果里由 lg_stream 标 loop_detected / reasoning_runaway）
                     lg_http:stream_close(Http1),
                     {Tail, Result} = finish_all(S1#stream{http = done}),
-                    {done, Frames ++ Tail, Result#{loop_detected => true}};
+                    {done, Frames ++ Tail, Result};
                 false ->
                     {frames, Frames, S1}
             end;
@@ -223,14 +224,16 @@ finish_all(#stream{proc = undefined, stage2 = St}) ->
 finish_all(#stream{proc = Proc, stage2 = undefined}) ->
     lg_stream:finish(Proc);
 finish_all(#stream{proc = Proc, stage2 = St}) ->
-    Looped = lg_stream:looped(Proc),
+    Stopped = lg_stream:stopped(Proc),
     {Tail, Result} = lg_stream:finish(Proc),
     {F1, St1} = stage2(Tail, St),
-    {F2, St2} = case Looped of
-                    %% 复读：Responses 的 incomplete 只能写 max_output_tokens，会让人误以为是输出上限，
-                    %% 改为 response.failed 并说明原因（客户端可重试）
-                    true -> lg_resp_stream:fail(<<"model_repetition">>, loop_message(lg_llm_explain:current_lang()),
-                                                maps:get(usage, Result), St1);
+    %% 复读 / 推理失控：Responses 的 incomplete 只能写 max_output_tokens，会让人误以为是输出上限，
+    %% 改为 response.failed 并说明原因（客户端可重试）
+    Lang = lg_llm_explain:current_lang(),
+    {F2, St2} = case Stopped of
+                    loop -> lg_resp_stream:fail(<<"model_repetition">>, loop_message(Lang), maps:get(usage, Result), St1);
+                    reasoning -> lg_resp_stream:fail(<<"reasoning_runaway">>, runaway_message(Lang),
+                                                     maps:get(usage, Result), St1);
                     false -> lg_resp_stream:finish(maps:get(usage, Result), St1)
                 end,
     {F1 ++ F2, Result#{response => maps:get(response, lg_resp_stream:result(St2))}}.
@@ -240,6 +243,13 @@ loop_message(zh) ->
     <<"litegate: 模型输出陷入复读，网关已中止这次回复，可以重试"/utf8>>;
 loop_message(_) ->
     <<"litegate: the model got stuck repeating itself, so the gateway stopped this response; retrying is safe">>.
+
+%% 推理失控中止时给 Responses 客户端的说明
+runaway_message(zh) ->
+    <<"litegate: 模型推理过长、迟迟没有给出回答，网关已中止这次回复，可以重试"/utf8>>;
+runaway_message(_) ->
+    <<"litegate: the model kept reasoning without producing an answer, so the gateway stopped this response; "
+      "retrying is safe">>.
 
 %% 第一级输出的 Chat chunk map（lg_stream:map_output/1）→ Responses 事件帧
 stage2(Chunks, St) ->

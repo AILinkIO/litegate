@@ -361,6 +361,7 @@ export interface LogEntry {
   new_turn?: boolean          // 本轮由用户输入开始（不是工具结果）
   context?: ContextBreakdown
   loop_detected?: boolean
+  reasoning_runaway?: boolean // 推理失控（连续推理超过 reasoning_guard_tokens 仍没有回答），网关提前结束
   attempt_list?: LogAttempt[]
   plan_trace?: { route: string; credential: string; upstream_model: string; tier: string; note: string; via?: string[] }[]
   narrative?: NarrativeLine[]

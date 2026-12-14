@@ -5,6 +5,19 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.7.0 — 2026-12-14
+
+### 新增
+
+- **流式推理失控保护**：模型连续推理约 `reasoning_guard_tokens`（缺省 16000，按 4 字节 / token 估）个 token 仍没有正文或工具调用时，
+  网关结束上游流并提前收尾，不再一直等到上游的输出上限。起因：Codex 走 glm-5.3-flash 时有一次推理了 22 分钟、128,000 个推理 token、
+  一个字的回答都没有，最后按 `max_output_tokens` 截断；这种推理不是逐字重复，复读检测认不出来。
+  - Responses 客户端收到 `response.failed`，`error.code = reasoning_runaway`，`error.message` 用人话说明原因（语言跟 Accept-Language），
+    可以重试；OpenAI / Anthropic 客户端同复读检测（`length` / `max_tokens`）。
+  - 正文或工具调用一出现，连续推理计数就清零；只在流式、非 Responses 透传的路径上生效。
+  - 与复读检测共用路由开关 `loop_guard`；运行参数 `reasoning_guard_tokens = 0` 关闭。
+  - 请求日志加 `reasoning_runaway`，详情页「结束原因」旁显示「推理过长，提前结束」，处理过程里有说明行。
+
 ## 1.6.3 — 2026-12-14
 
 ### 变更

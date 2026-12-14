@@ -104,7 +104,7 @@ function Detail({ log, names }: { log: LogEntry; names: ReturnType<typeof useNam
           <Row label={t('标签')}><div className='flex flex-wrap gap-1'>{log.tags.map((x) => <Badge key={x} variant='muted'>{x}</Badge>)}</div></Row>
         )}
         {log.error && <Row label={t('错误')}><ErrorDetail error={log.error} /></Row>}
-        <Row label={t('结束原因')}>{log.finish_reason ?? '—'}{log.loop_detected && <Badge variant='warning' className='ms-2'>{t('复读，提前结束')}</Badge>}</Row>
+        <Row label={t('结束原因')}>{log.finish_reason ?? '—'}{log.loop_detected && <Badge variant='warning' className='ms-2'>{t('复读，提前结束')}</Badge>}{log.reasoning_runaway && <Badge variant='warning' className='ms-2'>{t('推理过长，提前结束')}</Badge>}</Row>
         {log.usage && log.format === 'images' && <Row label={t('图片')}>{t('{n} 张', { n: log.usage.images ?? 0 })}</Row>}
         {log.usage && log.format === 'speech' && <Row label={t('字符数')}>{fmtTokens(log.usage.chars ?? 0)}</Row>}
         {log.usage && log.format !== 'images' && log.format !== 'speech' && (
