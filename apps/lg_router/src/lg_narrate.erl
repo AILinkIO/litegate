@@ -338,12 +338,17 @@ result(L, #{credential := C} = Log, Name) ->
                #{stream := true, ttft_ms := T} when is_integer(T) -> [<<"，首 token "/utf8>>, secs(zh, T)];
                _ -> []
            end,
-    Loop = case maps:get(loop_detected, Log, false) of
-               true when L =:= en ->
+    Loop = case {maps:get(loop_detected, Log, false), maps:get(format, Log, undefined)} of
+               {true, responses} when L =:= en ->
+                   [line(warn, <<"The output got stuck repeating itself; the gateway ended it early "
+                                 "and told the client with response.failed (safe to retry)">>)];
+               {true, responses} ->
+                   [line(warn, <<"输出陷入复读，网关提前结束，并以 response.failed 告知客户端（可重试）"/utf8>>)];
+               {true, _} when L =:= en ->
                    [line(warn, <<"The output got stuck repeating itself; the gateway ended it early "
                                  "(finish reason recorded as the length limit)">>)];
-               true -> [line(warn, <<"输出陷入复读，网关提前结束（结束原因记为长度上限）"/utf8>>)];
-               false -> []
+               {true, _} -> [line(warn, <<"输出陷入复读，网关提前结束（结束原因记为长度上限）"/utf8>>)];
+               _ -> []
            end,
     Redacted = case maps:get(redacted, Log, undefined) of
                    1 when L =:= en ->

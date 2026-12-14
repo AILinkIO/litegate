@@ -82,3 +82,23 @@ reasoning_and_custom_stream_test() ->
     #{response := #{<<"output">> := [R, C]}} = lg_resp_stream:result(S2),
     ?assertMatch(#{<<"type">> := <<"reasoning">>, <<"content">> := [#{<<"text">> := <<"think">>}]}, R),
     ?assertMatch(#{<<"type">> := <<"custom_tool_call">>, <<"input">> := <<"P">>, <<"call_id">> := <<"c1">>}, C).
+
+%% 网关中止（复读）：已完成的项保留，未完成的项丢弃（不发 done），以 response.failed 结束
+fail_test() ->
+    Chunk = fun(D) -> #{<<"model">> => <<"up">>, <<"choices">> => [#{<<"index">> => 0, <<"delta">> => D}]} end,
+    S0 = lg_resp_stream:new(#{mode => converted, request => #{<<"model">> => <<"pub">>}, id => <<"resp_f">>}),
+    {F, S} = lists:foldl(fun(C, {Acc, St}) -> {Fr, St1} = lg_resp_stream:feed(C, St), {Acc ++ Fr, St1} end,
+                         {[], S0},
+                         [Chunk(#{<<"reasoning_content">> => <<"think">>}),
+                          Chunk(#{<<"content">> => <<"again again">>})]),
+    {Tail, S1} = lg_resp_stream:fail(<<"model_repetition">>, <<"litegate: loop">>, undefined, S),
+    Evs = events(F ++ Tail),
+    Types = [maps:get(<<"type">>, E) || E <- Evs],
+    ?assertEqual(<<"response.failed">>, lists:last(Types)),
+    ?assertNot(lists:member(<<"response.output_text.done">>, Types)),
+    ?assertEqual(lists:seq(0, length(Evs) - 1), [maps:get(<<"sequence_number">>, E) || E <- Evs]),
+    #{<<"response">> := Final} = lists:last(Evs),
+    ?assertMatch(#{<<"id">> := <<"resp_f">>, <<"status">> := <<"failed">>, <<"incomplete_details">> := null,
+                   <<"error">> := #{<<"code">> := <<"model_repetition">>, <<"message">> := <<"litegate: loop">>},
+                   <<"output">> := [#{<<"type">> := <<"reasoning">>}]}, Final),
+    ?assertMatch(#{response := #{<<"status">> := <<"failed">>}}, lg_resp_stream:result(S1)).

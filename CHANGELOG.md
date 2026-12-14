@@ -5,6 +5,16 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.6.2 — 2026-12-14
+
+### 修复
+
+- **Responses 客户端遇到复读检测时改发 `response.failed`**：以前复读被掐断后按长度上限收尾，转成 Responses 就成了
+  `incomplete` / `max_output_tokens`，Codex 显示「Incomplete response returned, reason: max_output_tokens」，看起来像输出上限不够。
+  现在以 `response.failed` 结束，`error.code = model_repetition`，`error.message` 写明 `litegate: 模型输出陷入复读…`（语言跟 Accept-Language），
+  Codex 会显示原因并自动重试；未完成的输出项直接丢弃（不发 done 事件），失败的响应不存（不能当 `previous_response_id` 续接）。
+  OpenAI / Anthropic 客户端不变（仍是 `length` / `max_tokens`）；原生 Responses 透传不做复读检测，也不变。
+
 ## 1.6.1 — 2026-12-07
 
 ### 修复

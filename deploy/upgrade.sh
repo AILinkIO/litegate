@@ -3,12 +3,12 @@
 # LiteGate 安全升级：优雅停旧容器（stop_grace_period 排空在途请求）→
 # 起新容器 → 健康检查，失败自动回滚到旧镜像。
 #
-# 用法：   ./deploy/upgrade.sh [NEW_TAG]          # 缺省 1.6.1
+# 用法：   ./deploy/upgrade.sh [NEW_TAG]          # 缺省 1.6.2
 # 回滚：   ./deploy/upgrade.sh --rollback OLD_TAG  # 手动切回旧镜像
 set -euo pipefail
 
 COMPOSE_FILE="$(cd "$(dirname "$0")/.." && pwd)/docker-compose.yml"
-OLD_TAG="${OLD_TAG:-1.6.0}"
+OLD_TAG="${OLD_TAG:-1.6.1}"
 HEALTH_PATH="/api/version"
 DRAIN_WAIT=5    # 停旧容器后等端口释放的秒数
 READY_WAIT=30   # 新容器启动后等健康检查的秒数
@@ -66,7 +66,7 @@ if [[ "${1:-}" = "--rollback" ]]; then
     exit 0
 fi
 
-NEW_TAG="${1:-1.6.1}"
+NEW_TAG="${1:-1.6.2}"
 RUNNING=$(current_tag)
 log "Currently running: litegate:${RUNNING:-none} on port 4000"
 log "Upgrading to:      litegate:${NEW_TAG}"

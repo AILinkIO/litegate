@@ -5,6 +5,17 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.6.2 — 2026-12-14
+
+### Fixed
+
+- **Responses clients now get `response.failed` when the loop guard fires**: a looping stream used to be ended as if it hit the length limit,
+  which the Responses conversion turned into `incomplete` / `max_output_tokens` (Codex: "Incomplete response returned, reason: max_output_tokens"),
+  looking like an output-limit problem. It now ends with `response.failed`, `error.code = model_repetition` and an `error.message` starting with
+  `litegate: the model got stuck repeating itself…` (language follows Accept-Language); Codex shows the reason and retries.
+  The unfinished output item is dropped (no done events) and the failed response is not stored (it cannot be continued via `previous_response_id`).
+  OpenAI / Anthropic clients are unchanged (still `length` / `max_tokens`); native Responses passthrough has no loop guard and is unchanged.
+
 ## 1.6.1 — 2026-12-07
 
 ### Fixed

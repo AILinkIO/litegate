@@ -1290,7 +1290,8 @@ patience_retry(#{key := K} = Ctx) ->
     lg_cooldown:clear(),
     application:set_env(lg_core, patience_ms, 0).
 
-%% 流式复读检测：上游陷入复读时网关提前结束，客户端收到正常的结束帧（OpenAI：length；Anthropic：max_tokens）
+%% 流式复读检测：上游陷入复读时网关提前结束，客户端收到正常的结束帧（OpenAI：length；Anthropic：max_tokens；
+%% Responses：response.failed，error.code = model_repetition，不写成 incomplete / max_output_tokens）
 loop_guard(#{key := K} = Ctx) ->
     reset_upstream(),
     Loop = sse_chunks(lists:duplicate(80, <<"Now. Writing. Go. ">>)),
@@ -1322,6 +1323,21 @@ loop_guard(#{key := K} = Ctx) ->
     ?assertEqual([<<"content_block_stop">>, <<"message_delta">>, <<"message_stop">>], lists:nthtail(length(Types) - 3, Types)),
     #{data := DeltaD} = lists:nth(length(Evs2) - 1, Evs2),
     ?assertMatch(#{<<"delta">> := #{<<"stop_reason">> := <<"max_tokens">>}}, json:decode(DeltaD)),
+    %% Responses 客户端 → Chat 上游（转换）：response.failed，带说明；失败的响应不存
+    reset_upstream(),
+    lg_mock_upstream:expect({sse, Loop}),
+    {200, H4, Sse4} = post(Ctx, <<"/v1/responses">>, K,
+                           #{<<"model">> => <<"gpt">>, <<"input">> => <<"hi">>, <<"stream">> => true}),
+    {Evs4, _} = lg_sse:parse(Sse4),
+    Last4 = json:decode(maps:get(data, lists:last(Evs4))),
+    ?assertMatch(#{<<"type">> := <<"response.failed">>,
+                   <<"response">> := #{<<"status">> := <<"failed">>,
+                                       <<"error">> := #{<<"code">> := <<"model_repetition">>,
+                                                        <<"message">> := <<"litegate: ", _/binary>>}}}, Last4),
+    ?assertNot(lists:member(<<"response.incomplete">>, [T || #{event := T} <- Evs4])),
+    ?assertMatch(#{loop_detected := true}, wait_log(proplists:get_value(<<"x-request-id">>, H4))),
+    RespId = maps:get(<<"id">>, maps:get(<<"response">>, Last4)),
+    ?assertEqual(not_found, lg_store:response_get(RespId)),
     %% 按路由关闭
     {ok, _} = lg_routes:update(<<"gpt">>, #{<<"options">> => #{<<"loop_guard">> => false}}),
     reset_upstream(),

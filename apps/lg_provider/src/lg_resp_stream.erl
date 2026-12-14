@@ -10,12 +10,13 @@
 %%   custom 工具：output_item.added(custom_tool_call) → custom_tool_call_input.done → output_item.done
 %%         （Chat 参数是 JSON {"input": ...}，分片无法直接转成 input 增量，结束时一次给出）
 %%   → response.completed（截断时 response.incomplete，带完整 response 与 usage）
+%%   网关中止（复读检测）时改为 response.failed：丢弃未完成的输出项，error 带 code 与 message。
 %%   新输出项开始前先关闭当前项；每个事件带递增的 sequence_number。
 %% passthrough：上游原生 Responses 流，原样转发，从 response.completed 取用量与最终响应；
 %%   丢弃部分上游（如智谱 GLM）附加的 `data: [DONE]`，Responses 协议没有这一帧。
 -module(lg_resp_stream).
 
--export([new/1, feed/2, finish/2, result/1]).
+-export([new/1, feed/2, finish/2, fail/4, result/1]).
 
 -record(rs, {
     mode :: converted | passthrough,
@@ -101,6 +102,19 @@ finish(Usage, #rs{mode = converted} = S0) ->
            end,
     {F, S4} = event(Type, #{<<"response">> => Resp}, S3),
     {Start ++ Close ++ [F], S4#rs{final = Resp}}.
+
+%% @doc 网关中止这次输出（如复读检测）：converted 丢弃未完成的输出项（不发 done 事件，免得客户端把半截内容记进历史），
+%% 以 response.failed 结束，response.error = {code: Code, message: Msg}；客户端（如 Codex）据此显示原因并重试。
+-spec fail(binary(), binary(), lg_usage:usage() | undefined, #rs{}) -> {[iodata()], #rs{}}.
+fail(_Code, _Msg, _Usage, #rs{mode = passthrough} = S) ->
+    {[], S};
+fail(Code, Msg, Usage, #rs{mode = converted} = S0) ->
+    {Start, S1} = ensure_started(S0),
+    S2 = case Usage of undefined -> S1; _ -> S1#rs{usage = Usage} end,
+    Resp0 = lg_conv_responses:response(S2#rs.id, S2#rs.req, S2#rs.model, lists:reverse(S2#rs.done), null, S2#rs.usage),
+    Resp = Resp0#{<<"status">> => <<"failed">>, <<"error">> => #{<<"code">> => Code, <<"message">> => Msg}},
+    {F, S3} = event(<<"response.failed">>, #{<<"response">> => Resp}, S2#rs{open = none}),
+    {Start ++ [F], S3#rs{final = Resp}}.
 
 %% @doc 最终的 Responses 对象与累计信息。
 -spec result(#rs{}) -> #{response := map() | undefined, usage := lg_usage:usage(), text := binary()}.

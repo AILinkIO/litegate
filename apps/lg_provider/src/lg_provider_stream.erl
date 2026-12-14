@@ -223,10 +223,23 @@ finish_all(#stream{proc = undefined, stage2 = St}) ->
 finish_all(#stream{proc = Proc, stage2 = undefined}) ->
     lg_stream:finish(Proc);
 finish_all(#stream{proc = Proc, stage2 = St}) ->
+    Looped = lg_stream:looped(Proc),
     {Tail, Result} = lg_stream:finish(Proc),
     {F1, St1} = stage2(Tail, St),
-    {F2, St2} = lg_resp_stream:finish(maps:get(usage, Result), St1),
+    {F2, St2} = case Looped of
+                    %% 复读：Responses 的 incomplete 只能写 max_output_tokens，会让人误以为是输出上限，
+                    %% 改为 response.failed 并说明原因（客户端可重试）
+                    true -> lg_resp_stream:fail(<<"model_repetition">>, loop_message(lg_llm_explain:current_lang()),
+                                                maps:get(usage, Result), St1);
+                    false -> lg_resp_stream:finish(maps:get(usage, Result), St1)
+                end,
     {F1 ++ F2, Result#{response => maps:get(response, lg_resp_stream:result(St2))}}.
+
+%% 复读中止时给 Responses 客户端的说明（语言同报错解释，取 HTTP 处理进程记下的语言）
+loop_message(zh) ->
+    <<"litegate: 模型输出陷入复读，网关已中止这次回复，可以重试"/utf8>>;
+loop_message(_) ->
+    <<"litegate: the model got stuck repeating itself, so the gateway stopped this response; retrying is safe">>.
 
 %% 第一级输出的 Chat chunk map（lg_stream:map_output/1）→ Responses 事件帧
 stage2(Chunks, St) ->

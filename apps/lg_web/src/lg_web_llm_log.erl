@@ -135,7 +135,9 @@ responses_request(Body) ->
     maps:filter(fun(_, V) -> V =/= undefined end,
                 #{<<"system">> => maps:get(<<"instructions">>, Body, undefined), <<"messages">> => Items}).
 
-%% 保存 Responses 会话（store: false 时不保存）：输入与输出项，透传模式另存目标
+%% 保存 Responses 会话（store: false 时不保存）：输入与输出项，透传模式另存目标；失败的响应（复读中止）不保存
+save_response(responses, _Body, _Out, #{response := #{<<"status">> := <<"failed">>}}) ->
+    ok;
 save_response(responses, Body, #{credential := CId, upstream_model := M}, #{response := #{<<"id">> := Id} = Resp})
   when is_binary(Id) ->
     case maps:get(<<"store">>, Body, true) of
