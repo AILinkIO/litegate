@@ -11,7 +11,7 @@ COMPOSE_FILE="$(cd "$(dirname "$0")/.." && pwd)/docker-compose.yml"
 OLD_TAG="${OLD_TAG:-1.6.1}"
 HEALTH_PATH="/api/version"
 DRAIN_WAIT=5    # 停旧容器后等端口释放的秒数
-READY_WAIT=30   # 新容器启动后等健康检查的秒数
+READY_WAIT=180  # 新容器启动后等健康检查的秒数（启动约 90–100s 才监听端口）
 
 ENV_FILE="$(cd "$(dirname "$0")/.." && pwd)/.env"
 [[ -f "$ENV_FILE" ]] && source "$ENV_FILE"
