@@ -457,6 +457,8 @@ export interface Setting {
   default: string | number | boolean
   source: 'runtime' | 'env' | 'app' | 'default'
   editable: boolean
+  /** 只在启动时读取，修改后需重启才生效 */
+  restart: boolean
 }
 
 // 按小时的用量行汇总到浏览器本地时区的天（键为当天零点毫秒）

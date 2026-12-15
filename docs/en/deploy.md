@@ -1,14 +1,17 @@
-# Single-host deployment (systemd)
+# Deployment
 
 English | [简体中文](../deploy.md)
 
 ## Build
 
-The build machine needs: Erlang/OTP ≥ 27, rebar3, CMake, a C++23 compiler, `libicu-dev`, Node.js and git.
+A single host can run LiteGate in two ways: a release package under systemd (from this section on), or Docker / docker compose (see "Docker deployment and upgrades" below).
+
+The build machine needs: Erlang/OTP ≥ 27, rebar3 (3.14+), CMake, a C++23 compiler, `libicu-dev`, Node.js ≥ 26 and git (2.25+; dependencies are fetched by sparse checkout of a subdirectory).
 
 ```sh
 scripts/release.sh
-# Output: _build/prod/rel/litegate/litegate-1.2.1.tar.gz (includes ERTS; Erlang need not be installed on the target)
+# Runs npm ci && npm run build for the console, then rebar3 as prod tar
+# Output: _build/prod/rel/litegate/litegate-<version>.tar.gz (version from the release in rebar.config; includes ERTS, Erlang need not be installed on the target)
 ```
 
 The target machine must match the build machine's CPU architecture, glibc and libicu major version (the release contains native code for the bitcask NIF and ERTS),
@@ -19,7 +22,7 @@ and needs the runtime libraries installed: `libicu`, `libstdc++`, `openssl`, `ca
 ```sh
 sudo useradd --system --home-dir /var/lib/litegate --shell /usr/sbin/nologin litegate
 sudo mkdir -p /opt/litegate /etc/litegate
-sudo tar -xzf litegate-1.2.1.tar.gz -C /opt/litegate
+sudo tar -xzf litegate-<version>.tar.gz -C /opt/litegate
 
 sudo cp deploy/litegate.env.example /etc/litegate/litegate.env
 sudo chmod 600 /etc/litegate/litegate.env
@@ -34,8 +37,10 @@ sudo systemctl enable --now litegate
 
 - **Local trial**: keep the default `LITEGATE_HTTP_BIND=127.0.0.1`, allowing access from this machine only. You can try it out without login first:
   open `http://127.0.0.1:4000/console` and finish the setup.
-- **Internal service**: set `LITEGATE_HTTP_BIND` to the host's internal address, or temporarily to `0.0.0.0` with a firewall allowing only
-  trusted subnets. Before exposing it beyond loopback, create an administrator on the "Users" page, then set the `console_auth` runtime parameter to true.
+- **Internal service**: set `LITEGATE_HTTP_BIND` to the host's internal address, or to `0.0.0.0` with a firewall allowing only
+  trusted subnets. A non-loopback bind requires console login or the gateway refuses to start: while still on loopback, create an administrator on the "Users" page and set the
+  `console_auth` runtime parameter to true, then change the bind address; or set `LITEGATE_CONSOLE_AUTH=true` and `LITEGATE_ADMIN_PASSWORD` in `/etc/litegate/litegate.env`
+  so that `admin` is created on first start.
 - **Public service**: login must be enabled with a strong initial password; prefer terminating TLS at a reverse proxy and restricting the sources that can reach `/console` and `/api`.
   Inside a container keep `LITEGATE_HTTP_BIND=0.0.0.0`, and let host port mapping, the firewall or the reverse proxy decide what is exposed.
 
@@ -105,14 +110,56 @@ CPU / time to rebuild BM25. If some derived files do not exist, just skip them. 
 ## Security notes
 
 - The console requires no login by default (`console_auth = false`): anyone who can reach the HTTP port can manage upstream keys, routes and API keys.
-  The service binds only `127.0.0.1` by default; when bound to a non-loopback address without login enabled, a security warning appears in the startup log and at the top of the console.
+  The service binds only `127.0.0.1` by default; when bound to a non-loopback address without login enabled it refuses to start, unless `LITEGATE_ALLOW_INSECURE_BIND=true`
+  is set, in which case it starts and a security warning appears in the startup log and at the top of the console.
   If the port is exposed, enable login (first create an administrator on the "Users" page, then set the `console_auth` runtime parameter to true),
-  or use a firewall / reverse proxy to restrict the sources that can reach `/console` and `/api`.
+  and use a firewall / reverse proxy to restrict the sources that can reach `/console` and `/api`.
 - The node name is fixed at `litegate@127.0.0.1` (mnesia data is bound to the node name, so hostname changes have no effect; `rebar3 shell` uses the same node name,
   and eunit uses `litegate_test@127.0.0.1`); the Erlang distribution port and epmd listen only on localhost, and the cookie is generated automatically at `$HOME/.erlang.cookie`.
 - Opening an existing data directory under a different node name refuses to start (`node_name_mismatch`) and does not rewrite any data. If you really need to rename, stop the service and run:
   `erl -noshell -pa /opt/litegate/lib/*/ebin -name <new-name> -mnesia dir '"<data-dir>/mnesia"' -eval "ok = lg_schema:rename_node('<old-name>'), halt()."`;
   the original directory is kept as `mnesia.pre-rename-<timestamp>` and can be deleted once everything checks out.
+
+## Docker deployment and upgrades
+
+The repository's `Dockerfile` builds in three stages (`node:26-trixie-slim` builds the console → `erlang:28` builds the release → `debian:trixie-slim` runtime).
+The image starts `/opt/litegate/bin/litegate foreground`, keeps state in `/data` inside the container, and its `HEALTHCHECK` probes `/health`.
+Inside the container the gateway listens on `0.0.0.0`, so console login must be enabled (or explicitly waived; see [Configuration › Secure binding](configuration.md#secure-binding-110-breaking-change)).
+
+docker compose is recommended:
+
+```sh
+cp deploy/litegate.env.example deploy/litegate.env   # set LITEGATE_CONSOLE_AUTH=true, LITEGATE_ADMIN_PASSWORD, LITEGATE_ENCRYPTION_KEY, ...
+docker compose build --build-arg GIT_SHA=$(git rev-parse --short HEAD)
+docker compose up -d
+```
+
+- The image tag is `litegate:${LITEGATE_IMAGE_TAG}`, defaulting to the release version in `rebar.config`;
+- the host data directory is `LITEGATE_HOST_DATA_DIR` (default `./data/litegate`), the port `LITEGATE_HTTP_PORT` (default 4000),
+  and the container uid / gid `LITEGATE_UID` / `LITEGATE_GID` (default 1000; must be able to read and write the data directory); these can go into a `.env` file at the repository root;
+- `stop_grace_period: 60s` and `ulimits.nofile: 65536` are already set (see "Shutdown and resource limits" above);
+- optional services: `--profile slm` (local small model) and `--profile laya` (local Laya); see [Configuration › Local models](configuration.md#local-models-laya-and-the-small-model).
+
+### Upgrading with `deploy/upgrade.sh`
+
+Build the new image with `docker compose build` first, then run:
+
+```sh
+./deploy/upgrade.sh [NEW_TAG]          # defaults to the release version in rebar.config
+./deploy/upgrade.sh --rollback OLD_TAG  # switch back to an old image by hand
+```
+
+The script reads the `.env` file at the repository root to find the port to probe: matching the port mapping `${LITEGATE_HTTP_PORT:-4000}:4000` in `docker-compose.yml`,
+it uses the host port `LITEGATE_HTTP_PORT` (a shell environment variable takes precedence over `.env`, as in compose; 4000 when neither is set; in the `address:port` form it probes that address, with `0.0.0.0` probed as `127.0.0.1`).
+`deploy/litegate.env` is the container's environment, does not affect the host port mapping, and is not read by the script (the container always listens on 4000, so do not set `LITEGATE_HTTP_PORT` there). It then:
+
+1. checks that the image `litegate:<NEW_TAG>` exists (and exits if that tag is already running);
+2. stops the old container gracefully with `docker compose stop litegate` (in-flight requests drain within `stop_grace_period`) and waits 5 more seconds (`DRAIN_WAIT`) for the port to be released;
+3. starts the new container with `LITEGATE_IMAGE_TAG=<NEW_TAG>` and probes `http://127.0.0.1:<host port>/api/version` once a second for up to 180 seconds (`READY_WAIT`;
+   a new container takes about 90–100 seconds before it listens);
+4. once healthy, prints the version the API reports; on timeout it rolls back to the old tag automatically (again waiting up to 180 seconds), and exits with an error if the rollback fails too, needing manual intervention.
+
+The old image is kept, so `--rollback` can switch back at any time (the rollback probes the same host port).
 
 ## Multi-instance deployment
 
@@ -124,13 +171,13 @@ All limits and state are currently **node-local** (in a single node's memory); w
 |---|---|---|---|
 | Inbound RPM/TPM/concurrency | `lg_limiter` | ETS | Counted independently per node; global ≈ N × configured value |
 | Upstream concurrency gate | `lg_conc` | ETS | Queued independently per node; actual upstream concurrency ≈ N × max_concurrency |
-| Budget counters | `lg_budget` | ETS (in-memory accumulation) | Accumulated independently per node; reset on restart |
+| Budget counters | `lg_budget` | ETS (in-memory accumulation) | Accumulated independently per node; rebuilt for the current week and month from this node's hourly usage rollups at startup |
 | Cooldown table | `lg_cooldown` | ETS | Independent per node (an upstream cooling down on one node does not affect others) |
 | Session stickiness | `lg_affinity` | ETS | Independent per node (stickiness breaks if the load balancer has no affinity) |
 | Outbound throttle Cap | `lg_out_rate` | ETS | Learned independently per node; the upstream actually sees ≈ N × Cap |
-| Response cache | `lg_cache` | bitcask | Separate directory per node, not shared |
+| Response cache | `lg_store` (`cache` cask) | bitcask | Separate directory per node, not shared |
 | Login rate limiting | `lg_login_guard` | ETS | Independent per node |
-| Console sessions | `lg_session` | mnesia | Can be cluster-synced (mnesia config table); tokens are per node |
+| Console sessions | `lg_users` | mnesia (`lg_session` table) | Can be cluster-synced (mnesia config table); tokens are per node |
 
 ### Scaling configuration
 

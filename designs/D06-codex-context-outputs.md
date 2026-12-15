@@ -1,6 +1,6 @@
 # D06 Codex 内部上下文输出的 Responses 兼容转换（P0）
 
-状态：待评审 ｜ 对应任务：[T34](../tasks/T34-codex-context-outputs.md) ｜ 来源反馈：F01/F02
+状态：已实施（v1.3.1）｜ 对应任务：[T34](../tasks/T34-codex-context-outputs.md) ｜ 来源反馈：F01/F02
 
 ## 背景
 

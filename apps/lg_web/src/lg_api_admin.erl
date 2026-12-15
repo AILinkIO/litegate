@@ -425,15 +425,16 @@ handle_(<<"PUT">>, [<<"settings">>, K], _U, Req0) ->
     case maps:get(<<"value">>, Body, null) of
         null ->
             ok = lg_config:unset(Key);
-        V ->
-            Default = maps:get(Key, lg_config:defaults()),
-            same_type(V, Default) orelse lg_api:bad_request({invalid, <<"value">>}, Req),
+        V0 ->
+            %% 按参数类型转换：小数参数收整数、取值固定的参数只收允许值（原子参数收同名字符串）
+            V = case lg_config:coerce(Key, V0) of
+                    {ok, V1} -> V1;
+                    error -> lg_api:bad_request({invalid, <<"value">>}, Req)
+                end,
             case lg_redact:validate(Key, V) of
                 ok -> ok;
                 {error, Why} -> throw({reply, 400, lg_api:err(<<"invalid_request">>, Why), Req})
             end,
-            Key =:= alert_language andalso not lists:member(V, [<<"zh">>, <<"en">>])
-                andalso lg_api:bad_request({invalid, <<"value">>}, Req),
             %% 开启登录前必须已有可用的管理员，否则会把自己锁在外面
             Key =:= console_auth andalso V =:= true andalso not has_admin()
                 andalso throw({reply, 400, lg_api:err(<<"invalid_request">>,
@@ -489,7 +490,9 @@ fmt_term(T) -> iolist_to_binary(io_lib:format("~0p", [T])).
 setting_out(#{key := K, value := V, source := S}) ->
     #{<<"key">> => K, <<"value">> => printable(V), <<"source">> => S,
       <<"default">> => printable(maps:get(K, lg_config:defaults())),
-      <<"editable">> => not lists:member(K, ?READONLY)}.
+      <<"editable">> => not lists:member(K, ?READONLY),
+      %% 只在启动时读取（lg_config:restart_keys/0）：改了要重启才生效，控制台标「需重启」
+      <<"restart">> => lists:member(K, lg_config:restart_keys())}.
 
 setting_key(K, Req) ->
     Known = [atom_to_binary(A) || A <- maps:keys(lg_config:defaults()),
@@ -501,11 +504,6 @@ setting_key(K, Req) ->
 
 has_admin() ->
     lists:any(fun(#lg_user{role = R, enabled = E}) -> R =:= admin andalso E end, lg_users:list()).
-
-same_type(V, D) when is_integer(D) -> is_integer(V);
-same_type(V, D) when is_boolean(D) -> is_boolean(V);
-same_type(V, D) when is_binary(D) -> is_binary(V);
-same_type(_, _) -> false.
 
 printable(V) when is_list(V) -> unicode:characters_to_binary(V);
 printable(V) -> V.

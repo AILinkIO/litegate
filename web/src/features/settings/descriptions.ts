@@ -47,7 +47,12 @@ export const DESCRIPTIONS: Record<string, string> = {
   keepalive_ms: tk('流式输出中上游超过此时长（毫秒）无数据时，向客户端写保活注释'),
   probe_interval_ms: tk('上游主动探活间隔（毫秒），0 为关闭'),
   plan_poll_interval_ms: tk('订阅套餐额度查询间隔（毫秒），0 为只在请求后与手动刷新时查询'),
-  alert_silence_ms: tk('告警静默期（毫秒）：模型目录同步失败在此期间内不重复通知'),
+  alert_silence_ms: tk('告警静默期（毫秒）：上游故障（同一目标与规则）、脱敏识别失败、模型目录同步失败在此期间内不重复通知，上游故障在静默期内再次发生时也不发恢复通知；预算、套餐额度、余额按各自的周期去重，不受它影响'),
+  out_rate_enabled: tk('出站自适应限流：按「凭证 + 模型」统计最近一分钟的出站请求数，上游返回 429 时按 AIMD 收紧速率上限'),
+  out_rate_factor: tk('首次 429 时速率上限 = 实测速率 × 该系数（0–1），再犯减半'),
+  out_rate_min_rpm: tk('学习到的速率上限（每分钟请求数）不低于此值'),
+  out_rate_recovery_ms: tk('距上次 429 / 上次回升超过此时长（毫秒）且请求成功时，速率上限提高 10%'),
+  out_rate_wait: tk('达到速率上限时：queue 等速率窗口滚动后放行，fail 立即返回 429'),
   alert_language: tk('告警通知（标题与正文）使用的语言，与界面语言无关；修改后新产生的通知立即生效'),
   record_messages: tk('记录请求消息与回复内容'),
   error_explain: tk('上游报错解释：客户端收到的上游错误首行是上游原话与编号，第二行 litegate: 给出解释与建议；上下文超长改成客户端协议认的写法（客户端会压缩后重试）。关闭后原样转发上游错误'),
@@ -63,9 +68,10 @@ export const DESCRIPTIONS: Record<string, string> = {
   metrics_token: tk('/metrics 抓取令牌，非空时要求 Authorization: Bearer'),
 }
 
-/** 取值固定的字符串参数：在运行参数页用下拉框编辑（label 是 tk() 原文） */
+/** 取值固定的参数（与 lg_config:choices/1 一致）：在运行参数页用下拉框编辑（label 是 tk() 原文） */
 export const CHOICES: Record<string, { value: string; label: string }[]> = {
   alert_language: [{ value: 'zh', label: tk('中文') }, { value: 'en', label: 'English' }],
+  out_rate_wait: [{ value: 'queue', label: tk('排队等待（queue）') }, { value: 'fail', label: tk('立即 429（fail）') }],
 }
 
 /** 运行参数分组：按 key 前缀或列表归类，未列出的放在「其他」 */
@@ -75,6 +81,7 @@ export const GROUPS: { title: string; keys: string[] }[] = [
   { title: tk('流式'), keys: ['stream_hold_ms', 'stream_hold_max_ms', 'keepalive_ms', 'loop_repeat', 'reasoning_guard_tokens'] },
   { title: tk('规则路由'), keys: ['intent_timeout_ms', 'timezone_offset_min', 'laya_enabled', 'laya_url', 'laya_min_prob', 'laya_timeout_ms', 'decision_min_prob', 'decision_timeout_ms'] },
   { title: tk('本地小模型'), keys: ['slm_enabled', 'slm_url', 'slm_model', 'slm_min_prob', 'slm_timeout_ms', 'slm_concurrency'] },
+  { title: tk('出站自适应限流'), keys: ['out_rate_enabled', 'out_rate_factor', 'out_rate_min_rpm', 'out_rate_recovery_ms', 'out_rate_wait'] },
   { title: tk('额度与余额'), keys: ['plan_poll_interval_ms', 'balance_poll_interval_ms'] },
   { title: tk('中间件'), keys: ['middleware_plugin_dir'] },
   { title: tk('链路导出（OTLP）'), keys: ['otlp_enabled', 'otlp_endpoint', 'otlp_headers', 'otlp_bodies', 'otlp_metrics_enabled', 'otlp_metrics_interval_ms'] },

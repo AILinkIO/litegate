@@ -1,6 +1,6 @@
 # D03 出站自适应限流（Adaptive Upstream Throttle）—— 面向全部模型
 
-状态：待实施 ｜ 对应任务：T08（Phase 1）、T09（Phase 2）、T11（Phase 3）
+状态：已实施（v1.1.0，T17 的修复见 v1.1.1）｜ 对应任务：T08（Phase 1）、T09（Phase 2）、T11（Phase 3）
 
 ## 1. 问题陈述
 

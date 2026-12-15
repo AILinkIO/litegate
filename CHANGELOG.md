@@ -5,6 +5,31 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.7.4 — 2026-12-14
+
+### 变更
+
+- **后端依赖升级**：`bitcask` `16.0.0` → `16.1.0`（libbitcask 15.1.0：高亮片段内容变化、锁竞态修复，接口不变）；
+  `beamai_privacy`（beamai_extra）`v2.5.0` → `v3.0.0`（脱敏内核接口没有变化，仍不带 `beamai_core`）；
+  `ranch` `2.2.0` → `2.5.0`（Cowboy 2.22 允许的范围内）；测试用 `meck` `0.9.2` → `1.2.0`。
+- **控制台依赖升级**：`typescript` `6.0` → `7.0`，`@tanstack/react-table` `8.21` → `9.3`，`@hookform/resolvers` `5` → `7`，
+  `@types/node` `25` → `26`；`vite` `8.4`、`vitest` `5.1`、`oxlint`、`lucide-react`、`@tanstack/react-query` / `react-router` /
+  `router-plugin`、Radix UI、Tailwind CSS、React 19.3.1 等升到最新小版本。
+  - 适配 TanStack Table 9：`components/data-table/*` 的 `Table` / `Column` 类型带上特性集（`StockFeatures`），
+    `table.getState()` 改为 `table.store.state`。
+  - Vite 配置：`advancedChunks` 改为 `codeSplitting`，`__dirname` 改为 `import.meta.dirname`。
+- **Node.js 升到 26（当前 LTS）**：容器镜像前端构建阶段 `node:24-trixie-slim` → `node:26-trixie-slim`，CI 的 `node-version` 22 → 26，
+  `web/package.json` 加 `engines.node: ">=26"`；本地构建控制台需要 Node.js 26 或更新版本。在 Node 26.15.0 下 `npm ci`、构建、测试与 lint 全部通过。
+
+### 修复
+
+- 控制台补上 1.7.2 漏掉的英文译文（「models.dev api.json 导入的处理超时」）。
+- 环境变量按参数类型转换小数与选项（`LITEGATE_OUT_RATE_FACTOR`、`LITEGATE_*_MIN_PROB`、`LITEGATE_OUT_RATE_WAIT` 等原先原样传文本，算术处崩溃或选项匹配不上），非法值（含整数、布尔）记启动警告并回落到缺省值；控制台与配置导入也能改小数与选项参数了（原先报 400 / 导入后匹配不上）。
+- `deploy/upgrade.sh` 的健康检查按 `LITEGATE_HTTP_PORT`（shell 环境变量或仓库根 `.env`，缺省 4000）探测宿主机端口，不再写死 4000，并去掉重复的镜像检查。
+- `max_body_bytes` 每个请求都读取、改了立即生效，去掉误标的「需重启」；控制台运行参数页给真正只在启动时读取的参数标「需重启」。
+- 接口文档补上 `GET /api/version` 与 `GET /api/live/stream`（SSE），测试按路由表核对。
+- 控制台 `alert_silence_ms` 说明改为实际行为：作用于上游故障、脱敏识别失败与模型目录同步失败的告警，不只是目录同步失败。
+
 ## 1.7.3 — 2026-12-14
 
 ### 变更

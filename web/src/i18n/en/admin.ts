@@ -42,6 +42,7 @@ export default {
   'models.dev 数据地址': 'models.dev data URL',
   '自动同步模型目录的间隔（毫秒），0 为不自动同步': 'Model catalog auto-sync interval (ms); 0 disables auto-sync',
   'models.dev 同步的响应超时（毫秒）': 'models.dev sync response timeout (ms)',
+  'models.dev api.json 导入的处理超时（毫秒），默认 15 分钟；大文件可调大': 'models.dev api.json import processing timeout (ms), default 15 minutes; raise it for large files',
   '上游连接超时（毫秒）': 'Upstream connect timeout (ms)',
   '上游报错解释：客户端收到的上游错误首行是上游原话与编号，第二行 litegate: 给出解释与建议；上下文超长改成客户端协议认的写法（客户端会压缩后重试）。关闭后原样转发上游错误':
     'Explain upstream errors: the first line of an upstream error the client receives is the upstream\'s own words with its codes, the second line (litegate:) explains it and says what to do; context-length errors are rewritten the way the client\'s protocol says them (the client compacts and retries). Off forwards upstream errors as they came',
@@ -113,7 +114,17 @@ export default {
   '流式输出中上游超过此时长（毫秒）无数据时，向客户端写保活注释': 'Write a keepalive comment to the client when the upstream sends no data for this long during streaming (ms)',
   '上游主动探活间隔（毫秒），0 为关闭': 'Active upstream probe interval (ms); 0 disables',
   '订阅套餐额度查询间隔（毫秒），0 为只在请求后与手动刷新时查询': 'Subscription plan quota poll interval (ms); 0 queries only after requests and on manual refresh',
-  '告警静默期（毫秒）：模型目录同步失败在此期间内不重复通知': 'Alert silence period (ms): catalog sync failures are not re-notified within it',
+  '告警静默期（毫秒）：上游故障（同一目标与规则）、脱敏识别失败、模型目录同步失败在此期间内不重复通知，上游故障在静默期内再次发生时也不发恢复通知；预算、套餐额度、余额按各自的周期去重，不受它影响':
+    'Alert silence period (ms): upstream failures (per target and rule), redaction detection failures and catalog sync failures are not re-notified within it, and an upstream failure that recurs within it sends no recovery notice either; budgets, plan quotas and balances deduplicate by their own periods and are not affected',
+  '出站自适应限流：按「凭证 + 模型」统计最近一分钟的出站请求数，上游返回 429 时按 AIMD 收紧速率上限':
+    'Adaptive outbound throttling: counts outbound requests per "credential + model" over the last minute and tightens the rate limit by AIMD when the upstream returns 429',
+  '首次 429 时速率上限 = 实测速率 × 该系数（0–1），再犯减半': 'On the first 429 the rate limit = measured rate × this factor (0–1); halved on each repeat',
+  '学习到的速率上限（每分钟请求数）不低于此值': 'The learned rate limit (requests per minute) never goes below this',
+  '距上次 429 / 上次回升超过此时长（毫秒）且请求成功时，速率上限提高 10%': 'Raise the rate limit by 10% on a successful request once this long (ms) has passed since the last 429 / last raise',
+  '达到速率上限时：queue 等速率窗口滚动后放行，fail 立即返回 429': 'When the rate limit is reached: queue waits for the rate window to roll over, fail returns 429 immediately',
+  '排队等待（queue）': 'Wait in queue (queue)',
+  '立即 429（fail）': 'Return 429 now (fail)',
+  '出站自适应限流': 'Adaptive outbound throttling',
   '记录请求消息与回复内容': 'Record request messages and responses',
   '请求日志与对话内容保留天数，0 为永久': 'Days to keep request logs and conversations; 0 keeps forever',
   '小时用量汇总保留天数，0 为永久': 'Days to keep hourly usage rollups; 0 keeps forever',
@@ -144,8 +155,9 @@ export default {
   '控制台': 'Console',
   '默认值': 'Default',
   '已恢复': 'Reverted',
-  '在控制台修改的值立即生效，优先级高于环境变量与 sys.config；灰色项需修改配置后重启':
-    'Values changed in the console take effect immediately and override env vars and sys.config; grayed-out items require a config change and restart',
+  '在控制台修改的值优先级高于环境变量与 sys.config，标「需重启」的参数重启后生效、其余立即生效；灰色项需修改配置后重启':
+    'Values changed in the console override env vars and sys.config; items marked "Restart required" take effect after a restart, the rest immediately; grayed-out items require a config change and restart',
+  '需重启': 'Restart required',
   '数据存储': 'Storage',
   '链路导出': 'Tracing',
   '备份与迁移': 'Backup & migration',
@@ -339,8 +351,8 @@ export default {
   '每次失败': 'Every failure',
   '无渠道，不会通知': 'No channels, will not notify',
   '还没有告警规则。': 'No alert rules yet.',
-  '预算每个周期、套餐额度每个窗口周期只通知一次；上游故障在恢复时发送恢复通知；目录同步失败在静默期（运行参数 alert_silence_ms）内不重复。通知文案的语言由运行参数 alert_language 设置（中文 / English）。':
-    'Budgets notify once per period and plan quotas once per window; upstream failures send a recovery notice when resolved; catalog sync failures are not repeated within the silence period (setting alert_silence_ms). The notification language is set by the alert_language setting (Chinese / English).',
+  '预算每个周期、套餐额度每个窗口周期只通知一次；上游故障在恢复时发送恢复通知；上游故障（同一目标与规则）、脱敏识别失败与目录同步失败在静默期（运行参数 alert_silence_ms）内不重复。通知文案的语言由运行参数 alert_language 设置（中文 / English）。':
+    'Budgets notify once per period and plan quotas once per window; upstream failures send a recovery notice when resolved; upstream failures (per target and rule), redaction detection failures and catalog sync failures are not repeated within the silence period (setting alert_silence_ms). The notification language is set by the alert_language setting (Chinese / English).',
   '删除规则': 'Delete rule',
   '确定删除这条告警规则？': 'Delete this alert rule?',
   '编辑告警规则': 'Edit alert rule',

@@ -49,7 +49,7 @@ export function Settings() {
 
   return (
     <>
-      <PageHeader title={t('运行参数')} subtitle={t('在控制台修改的值立即生效，优先级高于环境变量与 sys.config；灰色项需修改配置后重启')} />
+      <PageHeader title={t('运行参数')} subtitle={t('在控制台修改的值优先级高于环境变量与 sys.config，标「需重启」的参数重启后生效、其余立即生效；灰色项需修改配置后重启')} />
       <Tabs defaultValue='params'>
         <TabsList className='mb-4'>
           <TabsTrigger value='params'>{t('参数@@tab')}</TabsTrigger>
@@ -76,6 +76,7 @@ export function Settings() {
                         <div className='flex items-center gap-2'>
                           <code className='text-[13px] font-medium'>{s.key}</code>
                           <Badge variant={s.source === 'runtime' ? 'info' : 'muted'}>{t(SOURCE[s.source])}</Badge>
+                          {s.restart && s.editable && <Badge variant='warning'>{t('需重启')}</Badge>}
                         </div>
                         {DESCRIPTIONS[s.key] && <p className='mt-0.5 text-xs text-muted-foreground'>{t(DESCRIPTIONS[s.key])}</p>}
                         <p className='text-xs text-muted-foreground'>{t('默认')} <code>{String(s.default) || t('（空）')}</code></p>

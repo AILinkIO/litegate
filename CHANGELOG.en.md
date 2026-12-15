@@ -5,6 +5,33 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.7.4 — 2026-12-14
+
+### Changed
+
+- **Backend dependency upgrades**: `bitcask` `16.0.0` → `16.1.0` (libbitcask 15.1.0: highlight snippet content
+  changes and a lock race fix, same API); `beamai_privacy` (beamai_extra) `v2.5.0` → `v3.0.0` (the redaction core API
+  is unchanged and still runs without `beamai_core`); `ranch` `2.2.0` → `2.5.0` (within Cowboy 2.22's range);
+  test-only `meck` `0.9.2` → `1.2.0`.
+- **Console dependency upgrades**: `typescript` `6.0` → `7.0`, `@tanstack/react-table` `8.21` → `9.3`,
+  `@hookform/resolvers` `5` → `7`, `@types/node` `25` → `26`; `vite` `8.4`, `vitest` `5.1`, `oxlint`, `lucide-react`,
+  `@tanstack/react-query` / `react-router` / `router-plugin`, Radix UI, Tailwind CSS, React 19.3.1 and others moved to
+  their latest minor versions.
+  - TanStack Table 9: the `Table` / `Column` types in `components/data-table/*` now carry the feature set
+    (`StockFeatures`), and `table.getState()` became `table.store.state`.
+  - Vite config: `advancedChunks` → `codeSplitting`, `__dirname` → `import.meta.dirname`.
+- **Node.js moves to 26 (current LTS)**: the image's frontend build stage goes from `node:24-trixie-slim` to `node:26-trixie-slim`,
+  CI's `node-version` from 22 to 26, and `web/package.json` gains `engines.node: ">=26"`; building the console locally now needs
+  Node.js 26 or newer. `npm ci`, build, tests and lint all pass on Node 26.15.0.
+
+### Fixed
+
+- Environment variables for decimal and fixed-choice parameters are now converted by type (`LITEGATE_OUT_RATE_FACTOR`, `LITEGATE_*_MIN_PROB`, `LITEGATE_OUT_RATE_WAIT` and others used to be passed through as text, crashing in arithmetic or never matching), and invalid values (integers and booleans included) log a startup warning and fall back to the default; the console and configuration imports can now set decimal and fixed-choice parameters too (previously 400 / no match after import).
+- `deploy/upgrade.sh` health checks probe the host port from `LITEGATE_HTTP_PORT` (shell environment or the repository-root `.env`, default 4000) instead of a hard-coded 4000, and the duplicate image check is gone.
+- `max_body_bytes` is read on every request and takes effect immediately, so its wrong "restart required" mark is removed; the console's runtime parameters page now marks the parameters that really are read only at startup as "Restart required".
+- The API document now includes `GET /api/version` and `GET /api/live/stream` (SSE), and the test checks it against the route table.
+- The console's `alert_silence_ms` description now matches the actual behavior: it applies to upstream failure, redaction detection failure and catalog sync failure alerts, not just catalog sync failures.
+
 ## 1.7.3 — 2026-12-14
 
 ### Changed

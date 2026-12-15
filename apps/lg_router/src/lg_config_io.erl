@@ -284,10 +284,12 @@ overlay_in(#{<<"provider">> := P, <<"model">> := M, <<"info">> := I} = O)
 overlay_in(_) ->
     mnesia:abort({invalid, <<"model_overlays">>}).
 
-%% 只接受当前版本已知的运行参数（未知键跳过，便于跨版本迁移）
+%% 只接受当前版本已知的运行参数（未知键跳过，便于跨版本迁移）；值按参数类型转换
+%% （JSON 里的选项是字符串，如 out_rate_wait 的 "queue"），类型不对的跳过、保留下层的值
 setting_in(#{<<"key">> := K, <<"value">> := V}) when is_binary(K) ->
     Known = [A || A <- maps:keys(lg_config:defaults()), atom_to_binary(A) =:= K],
-    [#lg_setting{key = A, value = V, updated_at = lg_time:now_ms()} || A <- Known];
+    [#lg_setting{key = A, value = V1, updated_at = lg_time:now_ms()}
+     || A <- Known, {ok, V1} <- [lg_config:coerce(A, V)]];
 setting_in(_) ->
     [].
 

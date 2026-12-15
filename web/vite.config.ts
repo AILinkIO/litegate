@@ -8,14 +8,14 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react(), tailwindcss()],
   base: '/console/',
-  resolve: { alias: { '@': path.resolve(__dirname, './src') } },
+  resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
   build: {
     outDir: '../apps/lg_web/priv/static',
     emptyOutDir: true,
     // ECharts 单独成块（约 600KB，只有带图表的页面加载，长期缓存）
     chunkSizeWarningLimit: 700,
     rolldownOptions: {
-      output: { advancedChunks: { groups: [{ name: 'echarts', test: /node_modules[\\/](echarts|zrender)[\\/]/ }] } },
+      output: { codeSplitting: { groups: [{ name: 'echarts', test: /node_modules[\\/](echarts|zrender)[\\/]/ }] } },
     },
   },
   // 开发时代理到网关（LITEGATE_URL 可改，默认本机 4000）

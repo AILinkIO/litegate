@@ -43,19 +43,31 @@ or turn stickiness off. An explicitly matched routing rule takes precedence over
 
 ## Rules and intent routing
 
-Rules run before target selection. A matching rule can send the request to another route, or skip some credentials during specified time windows.
+Rules (route option `rules`, at most 16) run before target selection; the first matching rule from the top wins. A matching rule has one of two actions:
+`use` sends the request to another route, and `skip` skips the listed credentials or nested routes for this request.
 
-Conditions include:
+Conditions (`when`, all must hold) include:
 
-- Prompt token count.
-- Whether images are included or reasoning is enabled.
-- Client API format.
-- Request tags.
-- Local time of day.
-- Classified intent.
+- Prompt token count (`min_tokens` / `max_tokens`).
+- Whether images are included (`images`) or reasoning is enabled (`thinking`).
+- Client API format (`client`: openai / anthropic / responses).
+- The recognized client tool (`tool`, e.g. `claude-code`, `codex`).
+- Request tags (`tags`).
+- Local time of day (`hours`, time zone from the setting `timezone_offset_min`).
+- Classified intent (`intent`).
 
-Intent classification can use a decision model route, a local Laya service, a local small model (Qwen3.5 on llama-server, available when the setting `slm_enabled` is on)
-or a fallback classification route. A probability below the configured threshold counts as no match. When Laya or the local small model fails or times out, the fallback route is asked (if configured).
+A new turn (the last message is from the user) is evaluated again; later requests in the same turn reuse that turn's decision.
+
+The route option `intent_engine` selects how intents are classified:
+
+| Value | Method |
+|---|---|
+| `llm` (default) | Ask the classifier route (`classifier`); the number at the start of its answer picks the intent |
+| `systemone` | Ask the decision model route first (`decision_route`, TypeSafe System One such as Bailian decision-model-preview; `decision_style` is `choice` or `noul`), then `classifier` on failure or timeout |
+| `laya` | Ask the local Laya service first; on failure, timeout or with `laya_enabled` off, ask `classifier` |
+| `slm` | Ask the local small model (Qwen3.5 on llama-server) first; on failure, timeout or with `slm_enabled` off, ask `classifier` |
+
+A probability below the configured threshold counts as no match; without a fallback `classifier`, this round does not match by intent and routes as usual. Results are cached for 10 minutes per "messages + intent list".
 See [Configuration · Local models](configuration.md#local-models-laya-and-the-small-model) for how the two local models differ and how to deploy them.
 
 After 3 consecutive failures, a classifier (classifier / decision_route) is tripped for 30 seconds, during which the current request does not match by intent (when decision_route is tripped,
@@ -72,3 +84,34 @@ Cooldown durations depend on the failure type. Rate-limit responses use `Retry-A
 authentication, balance and ordinary failures use the configured base duration or an exponentially growing duration. A successful request clears the consecutive failure count.
 
 When every candidate is busy or temporarily unavailable, the gateway can wait and then re-evaluate the route for a full round; the number of rounds and the total wait are bounded by configuration.
+
+## Route options
+
+A route's `options` (the settings in the console's route editor):
+
+| Option | Values | Description |
+|---|---|---|
+| `strategy` | see "Same-priority strategies" above | Ordering of same-priority targets, default `weighted` |
+| `affinity` | `auto` / `session` / `off` | Session stickiness scope: default `auto` (the current turn, kept across turns while the cache is worth it), the whole session, or off |
+| `rules` / `classifier` | see "Rules and intent routing" above | Rule list and fallback classifier route |
+| `intent_engine` / `decision_route` / `decision_style` | see above | Intent classification method |
+| `cache_ttl_s` | seconds, 0 off | Response cache: successful results of non-streaming chat and embeddings requests are cached by request content; a hit skips the upstream and records zero usage and cost (plus `saved_usd`), with the response header `x-litegate-cache`; a client `cache-control: no-cache` bypasses it |
+| `loop_guard` | boolean, on by default | Streaming repetition detection and runaway-reasoning guard; see [Configuration · Streaming keepalive and output guards](configuration.md#streaming-keepalive-and-output-guards) |
+| `redact` | boolean | With the redaction scope "per API key or route", redact requests going through this route; see [Configuration · Redaction](configuration.md#redaction) |
+
+API keys also have the option `redact`, with the same meaning.
+
+## Credential options
+
+| Option | Values | Description |
+|---|---|---|
+| `max_concurrency` | integer, 0 unlimited | Per-credential concurrency limit; requests queue when it is full (`queue_limit` / `queue_wait_ms`) |
+| `max_rpm` | integer, 0 unlimited | Static cap on outbound requests per minute; the smaller of it and the adaptive cap applies |
+| `plan` | object | Subscription plan quota query, used by the `usage` / `smart` / `pace` strategies and quota alerts |
+| `balance` | object | Pay-as-you-go balance query, with an optional low-balance alert |
+| `responses_api` / `responses_base_url` | boolean / URL | When the upstream supports the native Responses API, pass `/v1/responses` through directly, optionally to a separate URL |
+| `structured_output` | `native` / `tool` | How structured output is written for Anthropic-protocol upstreams; unset means `native` for api.anthropic.com and `tool` (a forced call to a same-named tool) otherwise |
+| `think_tags` | `split` | Move `<think>…</think>` in the content to `reasoning_content` (e.g. MiniMax's OpenAI-compatible API) |
+| `prompt_cache` | `auto` | Anthropic-protocol upstreams: when the client sends no `cache_control`, add cache breakpoints to the system prompt, tool definitions and the last user message |
+| `media_api` | `openai` / `minimax` | Upstream format for image generation and speech synthesis |
+| `extra_body` | object | Extra fields merged into every upstream request body (never overriding `model`, `messages`, `input`, `stream`, `stream_options`) |

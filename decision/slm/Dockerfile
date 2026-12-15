@@ -1,5 +1,5 @@
 # 本地小模型服务：llama.cpp 的 llama-server（OpenAI 兼容 /v1/chat/completions），纯 CPU
-# 供 LiteGate 的意图判断（路由选项 intent_engine = slm）与脱敏识别（redact_ner）共用；模型不打进镜像，挂载到 /models
+# 供 LiteGate 的意图判断（路由选项 intent_engine = slm）与脱敏识别（控制台「脱敏」页的本地小模型）共用；模型不打进镜像，挂载到 /models
 #
 #   decision/slm/download-model.sh ~/apps/slm            # 下载 Qwen3.5-2B（缺省；加参数 0.8b 下载 0.8B），校验 SHA-256
 #   docker build -t litegate-slm decision/slm

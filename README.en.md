@@ -3,7 +3,8 @@
 English | [简体中文](README.md)
 
 LiteGate is a unified LLM API gateway built on Erlang/OTP, compatible with both the OpenAI and Anthropic API formats.
-It provides multi-credential routing, failover, quota control, rule-based routing, session stickiness, usage billing and an admin console.
+It provides multi-credential routing, failover, quota control, rule and intent routing, session stickiness, adaptive outbound rate limiting,
+sensitive-data redaction, upstream error explanations, streaming repetition and runaway-reasoning guards, usage billing and an admin console.
 
 **Dashboard**: request and token trends, upstream quotas and budgets, 429 throttling status
 
@@ -26,19 +27,19 @@ It provides multi-credential routing, failover, quota control, rule-based routin
 | Document | Contents |
 |---|---|
 | [Architecture](docs/en/architecture.md) | Components, request flow, data model and console |
-| [Configuration](docs/en/configuration.md) | Configuration layers, core parameters, security and backups |
-| [Routing](docs/en/routing.md) | Route matching, fallback, strategies, rules and cooldowns |
+| [Configuration](docs/en/configuration.md) | Configuration layers, runtime parameters, local models, redaction, security and backups |
+| [Routing](docs/en/routing.md) | Route matching, fallback, strategies, rules, cooldowns, route and credential options |
 | [Integrations](docs/en/integrations.md) | OpenAI, Anthropic, Claude Code, Codex, opencode and SDK tests |
 | [Observability](docs/en/observability.md) | Logs, usage, metrics, tracing, alerts and health |
-| [Deployment](docs/en/deploy.md) | systemd build, installation, operations, backups and upgrades |
+| [Deployment](docs/en/deploy.md) | systemd and Docker deployment, operations, backups, upgrades and multiple instances |
 | [Development](docs/en/development.md) | Local build, tests, checks and project layout |
 | [Changelog](CHANGELOG.en.md) | Version changes and breaking changes |
 
 ## Requirements
 
 - Erlang/OTP 27 or later, rebar3
-- CMake, a C++23 compiler, `libicu-dev`
-- Node.js
+- CMake, a C++23 compiler, `libicu-dev`, git
+- Node.js 26 or later (to build the console)
 
 ## Quick start
 
@@ -78,7 +79,8 @@ and runtime parameters are passed as `LITEGATE_*` environment variables.
 
 ```sh
 docker build -t litegate .
-docker run -d --name litegate -p 4000:4000 -v litegate-data:/data litegate
+docker run -d --name litegate -p 4000:4000 -v litegate-data:/data \
+  -e LITEGATE_CONSOLE_AUTH=true -e LITEGATE_ADMIN_PASSWORD='<at least 8 characters>' litegate
 ```
 
 Deploying with compose (recommended; configuration is read from `deploy/litegate.env`, see `deploy/litegate.env.example` for a template; the host data directory defaults to `./data/litegate`, change it with `LITEGATE_HOST_DATA_DIR`, e.g. in a `.env` file at the repository root):
@@ -88,6 +90,8 @@ docker compose build --build-arg GIT_SHA=$(git rev-parse --short HEAD)
 docker compose up -d
 docker compose logs -f
 ```
+
+Upgrade with `deploy/upgrade.sh`: it stops the old container gracefully, starts the new image, waits for the health check and rolls back automatically on failure; see [Deployment · Docker deployment and upgrades](docs/en/deploy.md#docker-deployment-and-upgrades).
 
 Optional local small model (intent classification and redaction of names / addresses, see [Configuration · Local models](docs/en/configuration.md#local-models-laya-and-the-small-model)):
 

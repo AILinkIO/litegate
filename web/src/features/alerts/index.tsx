@@ -257,7 +257,7 @@ function Rules({ channels }: { channels: AlertChannel[] }) {
         </div>
       )}
       <p className='mt-3 text-xs text-muted-foreground'>
-        {t('预算每个周期、套餐额度每个窗口周期只通知一次；上游故障在恢复时发送恢复通知；目录同步失败在静默期（运行参数 alert_silence_ms）内不重复。通知文案的语言由运行参数 alert_language 设置（中文 / English）。')}
+        {t('预算每个周期、套餐额度每个窗口周期只通知一次；上游故障在恢复时发送恢复通知；上游故障（同一目标与规则）、脱敏识别失败与目录同步失败在静默期（运行参数 alert_silence_ms）内不重复。通知文案的语言由运行参数 alert_language 设置（中文 / English）。')}
       </p>
       {editing && <RuleDialog rule={editing === 'new' ? null : editing} channels={channels} onClose={() => setEditing(null)} onSaved={() => invalidate('/alerts/rules')} />}
       <ConfirmDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)} title={t('删除规则')} desc={t('确定删除这条告警规则？')} destructive confirmText={t('删除')}

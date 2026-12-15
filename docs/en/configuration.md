@@ -16,18 +16,131 @@ Only parameters declared in `lg_config` can be read or written, so a misspelled 
 Resolved values from the runtime-parameter and environment-variable layers are cached in memory: console edits and configuration imports invalidate the corresponding
 cache entries immediately, while environment variables are read only on first access and require a restart after changing.
 
+Environment variable values are converted by the type of the parameter's default (surrounding whitespace is ignored): integers; decimals (such as `0.5`; the integer form `1` works too);
+booleans (`1` / `true` / `yes` / `on` are true, `0` / `false` / `no` / `off` are false, case-insensitive);
+parameters with a fixed set of values accept only those values (`out_rate_wait`: `queue` / `fail`; `alert_language`: `zh` / `en`; `redact_ner_on_fail`: `rules` / `block`); everything else is a string.
+A value that cannot be converted has no effect: a warning is written to the startup log (`ignoring invalid environment variable LITEGATE_…`, naming the expected type or allowed values)
+and the parameter falls back to `sys.config` or its default. Console edits and configuration imports apply the same type checks (decimal parameters also accept integers; values of the wrong type are rejected / skipped).
+
 ## Core parameters
 
 | Parameter | Environment variable | Default | Description |
 |---|---|---|---|
-| HTTP port | `LITEGATE_HTTP_PORT` | `4000` | Listening port for the gateway and console |
-| HTTP bind address | `LITEGATE_HTTP_BIND` | `127.0.0.1` | Can be set to `0.0.0.0` in containers or behind a reverse proxy |
-| Data directory | `LITEGATE_DATA_DIR` | `data` | Storage root for Mnesia and Bitcask |
+| HTTP port | `LITEGATE_HTTP_PORT` | `4000` | Listening port for the gateway and console (restart required) |
+| HTTP bind address | `LITEGATE_HTTP_BIND` | `127.0.0.1` | Can be set to `0.0.0.0` in containers or behind a reverse proxy (restart required) |
+| Data directory | `LITEGATE_DATA_DIR` | `data` | Storage root for Mnesia and Bitcask (restart required) |
+| Request body limit | `LITEGATE_MAX_BODY_BYTES` | `33554432` | Client request body limit (32MB); larger bodies get 413 |
 | Console login | `LITEGATE_CONSOLE_AUTH` | `false` | Whether the console requires an account login |
-| Initial admin password | `LITEGATE_ADMIN_PASSWORD` | Randomly generated | Used to create admin when login is enabled and no accounts exist |
-| Encryption master key | `LITEGATE_ENCRYPTION_KEY` | `data/secret.key` | Base64-encoded 32-byte AES-GCM master key |
+| Allow insecure bind | `LITEGATE_ALLOW_INSECURE_BIND` | `false` | Start even with a non-loopback bind and login disabled; see "Secure binding" below |
+| Initial admin password | `LITEGATE_ADMIN_PASSWORD` | Randomly generated | When login is enabled and no account exists yet, `admin` is created with it at startup; if unset or shorter than 8 characters a random password is generated and written to the startup log |
+| Encryption master key | `LITEGATE_ENCRYPTION_KEY` | `<data_dir>/secret.key` | Base64-encoded 32-byte AES-GCM master key; when unset, `secret.key` in the data directory is read or generated |
+| Backup passphrase | `LITEGATE_BACKUP_PASSPHRASE` | empty | Encryption passphrase for automatic configuration backups (≥ 8 bytes) |
 
-For the remaining parameters, their defaults, validation rules and descriptions, see the console's "Runtime parameters" page.
+The console's "Runtime parameters" page lists every parameter with its effective value, source (runtime / environment / sys.config / default) and description; parameters read only at startup are marked "Restart required"
+(`http_bind`, `http_max_connections`, `tls_*`, `slm_concurrency`; `data_dir` and `http_port` are read-only and shown grayed out).
+The tables below list the defaults by topic.
+
+### Upstream requests, fallback and queueing
+
+| Parameter | Default | Description |
+|---|---|---|
+| `upstream_connect_timeout_ms` | `10000` | Upstream connect timeout |
+| `user_agent` | `BeamAI LiteGate` | User-Agent of outbound requests (upstream calls, quota queries, catalog sync, ...); a User-Agent in the credential's custom headers wins; empty sends none |
+| `route_max_attempts` | `3` | Maximum upstream targets tried per request (including fallbacks) |
+| `route_cooldown_ms` | `10000` | Base cooldown of a failed target, doubling on repeat failures; an exhausted quota cools down until its reset time, insufficient balance for 30 minutes |
+| `queue_limit` / `queue_wait_ms` | `32` / `30000` | When a credential's concurrency (credential option `max_concurrency`) is full: maximum queued requests per credential and maximum wait; a timeout returns 429 |
+| `patience_ms` / `patience_rounds` | `2000` / `1` | When every candidate is busy (5xx, timeout, network error, short rate limit) and the client has received nothing yet, how long to wait before a whole new round and how many rounds; `patience_ms = 0` disables it |
+| `probe_interval_ms` | `0` | Active upstream probe interval; 0 disables it |
+| `plan_poll_interval_ms` | `300000` | Subscription plan quota polling interval; 0 queries only after requests and on manual refresh |
+| `balance_poll_interval_ms` | `1800000` | Pay-as-you-go key balance polling interval; 0 queries only after requests and on manual refresh |
+
+### Streaming keepalive and output guards
+
+| Parameter | Default | Description |
+|---|---|---|
+| `stream_hold_ms` | `15000` | When waiting for the upstream to start streaming takes longer than this, send the client 200 and a keepalive comment first so it does not time out |
+| `stream_hold_max_ms` | `300000` | Total wait before the stream starts (including queueing and candidate fallback); past it no new candidate is tried and the request ends with 504; 0 means unlimited |
+| `keepalive_ms` | `15000` | After the stream starts, write a keepalive comment to the client when the upstream sends nothing for this long |
+| `loop_repeat` | `30` | Repetition detection: output ends when the same fragment at the tail (≥ 8 bytes, containing text) repeats N times in a row, or the same line appears N times within the last 2×N lines |
+| `reasoning_guard_tokens` | `16000` | Runaway-reasoning guard: output ends when the model has reasoned for about N tokens in a row (estimated at 4 bytes / token) without any answer text or tool call; 0 disables it |
+
+Repetition detection and the runaway-reasoning guard share the route option `loop_guard` (on by default; set it to `false` on a route to turn both off there). They apply only to streaming
+paths that are not native Responses pass-through; the reasoning count resets as soon as answer text or a tool call appears. When output is ended early:
+
+- OpenAI / Anthropic clients see a length stop (`finish_reason = length` / `stop_reason = max_tokens`);
+- Responses clients (such as Codex) get `response.failed` with `error.code` `model_repetition` (repetition) or `reasoning_runaway` (runaway reasoning),
+  and an `error.message` starting with `litegate:` that explains why (language follows `Accept-Language`); the client shows it and can retry. The failed response is not stored and cannot be used as `previous_response_id`;
+- the request log carries `loop_detected = true` (repetition) or `reasoning_runaway = true` (runaway reasoning), and the detail page explains it next to "Finish reason".
+
+### Model catalog (models.dev)
+
+| Parameter | Default | Description |
+|---|---|---|
+| `catalog_url` | `https://models.dev/api.json` | Model catalog data URL |
+| `catalog_sync_interval_ms` | `0` | Automatic sync interval; 0 disables it; a runtime change applies from the next round (including turning it on from 0) |
+| `catalog_fetch_timeout_ms` | `900000` | Response timeout for fetching the catalog from `catalog_url` (15 minutes); raise it for slow networks or large files |
+| `catalog_import_timeout_ms` | `900000` | Processing timeout for importing `api.json` (console upload or after a sync) (15 minutes); raise it for large files |
+
+Syncs and imports run one at a time; the in-progress state is stored, so the console still shows it after you leave the page and come back. Syncing, importing or writing custom / override models
+while a task is running returns `409 catalog_busy`. A network sync that would delete more than 30% of the existing models is treated as truncated upstream data, aborted and recorded as a failed sync
+(raising the `catalog_sync_failed` alert); manual imports are not limited. User overrides (custom models, price overrides) are never touched by a sync.
+
+### Rule routing and intent classification
+
+| Parameter | Default | Description |
+|---|---|---|
+| `intent_timeout_ms` | `8000` | Overall intent classification timeout; on timeout this round does not match by intent and routes as usual |
+| `timezone_offset_min` | `480` | Time zone offset (minutes, 480 = UTC+8) used by the rules' "hours" condition and by reset times in error explanations |
+| `laya_enabled` / `laya_url` | `true` / `http://laya:4001` | Local Laya switch and URL; see "Local models" below |
+| `laya_min_prob` / `laya_timeout_ms` | `0.7` / `2000` | Minimum probability for a Laya match and its timeout (should be shorter than `intent_timeout_ms`) |
+| `decision_min_prob` / `decision_timeout_ms` | `0.7` / `3000` | Minimum probability and timeout for the decision model (`intent_engine = systemone`) |
+
+The local small model's `slm_*` parameters are under "Small model settings" below.
+
+### Adaptive outbound rate limiting
+
+| Parameter | Default | Description |
+|---|---|---|
+| `out_rate_enabled` | `true` | Counts outbound requests per `{credential, model}` over the last minute and tightens the rate with AIMD when the upstream returns 429 |
+| `out_rate_factor` | `0.7` | On the first 429 the cap = measured rate × this factor; repeat offences halve it |
+| `out_rate_min_rpm` | `6` | The learned cap never goes below this |
+| `out_rate_recovery_ms` | `120000` | When this long has passed since the last 429 / last raise and a request succeeds, the cap grows by 10%; it is lifted entirely once it reaches 1.5× the rate at the 429, or after 4× this long without a 429 once it is back to that rate |
+| `out_rate_wait` | `queue` | At the cap: `queue` (wait for the rate window to roll, then proceed) or `fail` (429 immediately) |
+
+The credential option `max_rpm` is a static cap; the effective cap is the smaller of the learned cap and `max_rpm`.
+
+### Tracing export and metrics
+
+| Parameter | Default | Description |
+|---|---|---|
+| `otlp_enabled` | `false` | Enable OTLP/HTTP trace export |
+| `otlp_endpoint` | empty | Collector base URL (`/v1/traces` is appended), e.g. `http://localhost:4318` or Langfuse's `https://<host>/api/public/otel` |
+| `otlp_headers` | empty | Extra request headers, comma-separated `k=v`, values may be percent-encoded (a space is `%20`) |
+| `otlp_bodies` | `false` | Export request and reply content (truncated to 256KB) |
+| `otlp_queue_max_bytes` | `67108864` | Export queue byte limit (64MB): above half, request bodies are stripped first; above the limit the oldest entries are dropped |
+| `otlp_metrics_enabled` / `otlp_metrics_interval_ms` | `false` / `60000` | OTLP metrics export switch and push interval (minimum 5000) |
+| `metrics_token` | empty | When non-empty, `/metrics` requires `Authorization: Bearer <token>` |
+
+### Data retention and backups
+
+| Parameter | Default | Description |
+|---|---|---|
+| `record_messages` | `true` | Record request messages and replies |
+| `log_retention_days` | `30` | Days to keep request logs, conversations and search indexes; 0 keeps them forever |
+| `usage_retention_days` | `400` | Days to keep hourly usage rollups; 0 keeps them forever |
+| `backup_enabled` | `false` | Automatic configuration backups |
+| `backup_interval_h` / `backup_keep` | `24` / `14` | Backup interval (hours) and number of copies kept |
+| `backup_passphrase` | empty | Backup encryption passphrase (≥ 8 bytes); backups fail while it is empty; prefer `LITEGATE_BACKUP_PASSPHRASE` |
+
+### Console, TLS and middleware
+
+| Parameter | Default | Description |
+|---|---|---|
+| `session_ttl_ms` | `604800000` | Console login lifetime (7 days) |
+| `tls_enabled` | `false` | Start an extra HTTPS listener (alongside the plain one, on the same bind address); restart required |
+| `tls_port` | `443` | HTTPS port (restart required) |
+| `tls_cert_file` / `tls_key_file` | empty | PEM certificate and private key paths; must be readable when TLS is on, otherwise startup fails (restart required) |
+| `middleware_plugin_dir` | empty | Middleware plugin directory (`*.beam` and `<app>/ebin/*.beam`), empty means `<data_dir>/plugins`; see `examples/middleware/README.md` |
 
 ### Timeouts, limits and shutdown
 
@@ -42,7 +155,7 @@ For the remaining parameters, their defaults, validation rules and descriptions,
 | `http_max_connections` | `16384` | Connection limit per listener (restart required) |
 | `shutdown_drain_ms` | `20000` | Maximum time to wait for in-flight requests to finish on shutdown |
 | `store_queue_soft` / `store_queue_hard` | `5000` / `50000` | Storage writer backlog thresholds for degradation: above soft, conversations, search documents and the response cache are dropped; above hard, only usage is kept |
-| `alert_silence_ms` | `1800000` | Within the silence period the same event is notified only once; upstream_down is keyed by target + rule, and a repeat failure within the period sends neither an alert nor a recovery |
+| `alert_silence_ms` | `1800000` | Alert silence period: upstream_down (keyed by target + rule; a repeat failure within the period sends neither an alert nor a recovery), redact_ner_failed (per rule) and catalog_sync_failed are notified only once within it; budget, plan_quota and balance_low deduplicate by their own periods / state and are not affected |
 | `alert_recover_ms` | `60000` | A recovery notification is sent only after the upstream has gone this long without failing again |
 | `alert_language` | `zh` | Language of alert notification titles and bodies: `zh` or `en`, independent of the console UI language |
 
@@ -170,7 +283,8 @@ Redaction page they no longer apply.
 ## Security
 
 - By default only loopback is bound, which suits local use.
-- Before exposing the gateway beyond localhost, create an administrator first and set `console_auth` to true.
+- Before exposing the gateway beyond localhost, enable console login: in the console create an administrator on the Users page first, then set the runtime parameter `console_auth` to true (it is refused while no usable administrator exists);
+  or start with the environment variable `LITEGATE_CONSOLE_AUTH=true`, which creates `admin` when no account exists.
 - For public deployments, prefer terminating TLS at a reverse proxy and restricting the sources allowed to reach `/console` and `/api`.
 - Prefer injecting `LITEGATE_ENCRYPTION_KEY` and `LITEGATE_BACKUP_PASSPHRASE` via environment variables,
   so these secrets never land in the database.
@@ -181,8 +295,10 @@ Redaction page they no longer apply.
 The data directory contains the Mnesia configuration, Bitcask runtime data, and the encryption key generated automatically when no master key is set in the environment.
 For a full backup, stop the service first, then copy the whole directory.
 
-Automatic configuration backups can be enabled in the console. Backups are written to the configured backup directory at a fixed interval, encrypted with a passphrase,
-and rotated according to the number of copies to keep.
+Automatic configuration backups can be enabled in the console (`backup_enabled`). Backups are written to `<data_dir>/backups/` every `backup_interval_h` hours,
+encrypted with `backup_passphrase` (or `LITEGATE_BACKUP_PASSPHRASE`) and rotated to keep `backup_keep` copies; a backup can also be taken by hand in the console
+(`POST /api/backups`). A backup holds the same content as a configuration export: credentials, routes, gateway keys, limits, budgets, model catalog overrides, runtime parameters, users, alert channels and rules;
+it does not include interaction data such as request logs and usage, nor the models.dev catalog. Upstream keys are re-encrypted with a key derived from the passphrase, so a backup can be imported on a machine with a different master key.
 
 ### Secure binding (1.1.0 breaking change)
 
@@ -194,4 +310,5 @@ Migration options (pick one):
 2. Bind to a loopback address: set `LITEGATE_HTTP_BIND=127.0.0.1` (with a reverse proxy / tunnel forwarding to the gateway).
 3. Explicitly accept the risk: set `LITEGATE_ALLOW_INSECURE_BIND=true` (trusted, isolated networks only).
 
-`/health`, `/metrics` (with token) and `/v1` (API key authentication) are not affected by this check; it only governs whether the admin plane can start.
+The check runs before the HTTP listener starts; when it refuses, no listener starts at all (`/health` and `/v1` are unavailable too) and the startup log explains how to migrate.
+With `allow_insecure_bind = true` the gateway starts as usual and only logs a warning.

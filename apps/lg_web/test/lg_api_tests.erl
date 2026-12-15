@@ -235,6 +235,19 @@ settings(#{admin := A} = Ctx) ->
     [DataDir] = [S || #{<<"key">> := <<"data_dir">>} = S <- All],
     ?assertMatch(#{<<"editable">> := false}, DataDir),
     ?assert(is_binary(maps:get(<<"value">>, DataDir))),
+    %% 「需重启」标记：只在启动时读取的参数；max_body_bytes 每个请求读取，不标
+    Restart = fun(K) -> [R] = [R || #{<<"key">> := K1, <<"restart">> := R} <- All, K1 =:= K], R end,
+    ?assert(Restart(<<"http_bind">>)),
+    ?assert(Restart(<<"slm_concurrency">>)),
+    ?assertNot(Restart(<<"max_body_bytes">>)),
+    ?assertNot(Restart(<<"route_max_attempts">>)),
+    %% max_body_bytes 每个请求读取：控制台改小后下一个请求就按新上限拒绝，恢复后放行
+    Big = #{<<"value">> => binary:copy(<<"x">>, 1024)},
+    {200, _} = api(Ctx, A, <<"PUT">>, <<"/api/settings/max_body_bytes">>, #{<<"value">> => 256}),
+    ?assertMatch({400, _}, api(Ctx, A, <<"PUT">>, <<"/api/settings/metrics_token">>, Big)),
+    {200, _} = api(Ctx, A, <<"PUT">>, <<"/api/settings/max_body_bytes">>, #{<<"value">> => null}),
+    {200, _} = api(Ctx, A, <<"PUT">>, <<"/api/settings/metrics_token">>, Big),
+    {200, _} = api(Ctx, A, <<"PUT">>, <<"/api/settings/metrics_token">>, #{<<"value">> => null}),
     {200, #{<<"value">> := 5, <<"source">> := <<"runtime">>}} =
         api(Ctx, A, <<"PUT">>, <<"/api/settings/route_max_attempts">>, #{<<"value">> => 5}),
     ?assertEqual(5, lg_config:get(route_max_attempts)),
@@ -248,7 +261,22 @@ settings(#{admin := A} = Ctx) ->
     ?assertMatch({400, _}, api(Ctx, A, <<"PUT">>, <<"/api/settings/alert_language">>, #{<<"value">> => <<"fr">>})),
     {200, #{<<"value">> := <<"en">>}} = api(Ctx, A, <<"PUT">>, <<"/api/settings/alert_language">>, #{<<"value">> => <<"en">>}),
     {200, #{<<"value">> := <<"zh">>, <<"source">> := <<"default">>}} =
-        api(Ctx, A, <<"PUT">>, <<"/api/settings/alert_language">>, #{<<"value">> => null}).
+        api(Ctx, A, <<"PUT">>, <<"/api/settings/alert_language">>, #{<<"value">> => null}),
+    %% 小数参数：整数也收（转成小数），字符串不收
+    {200, #{<<"value">> := 0.5}} =
+        api(Ctx, A, <<"PUT">>, <<"/api/settings/out_rate_factor">>, #{<<"value">> => 0.5}),
+    ?assertEqual(0.5, lg_config:get(out_rate_factor)),
+    {200, _} = api(Ctx, A, <<"PUT">>, <<"/api/settings/slm_min_prob">>, #{<<"value">> => 1}),
+    ?assertEqual(1.0, lg_config:get(slm_min_prob)),
+    ?assertMatch({400, _}, api(Ctx, A, <<"PUT">>, <<"/api/settings/out_rate_factor">>, #{<<"value">> => <<"0.5">>})),
+    %% 选项参数 out_rate_wait（原子）：收 queue / fail 字符串，存成原子
+    {200, #{<<"value">> := <<"fail">>}} =
+        api(Ctx, A, <<"PUT">>, <<"/api/settings/out_rate_wait">>, #{<<"value">> => <<"fail">>}),
+    ?assertEqual(fail, lg_config:get(out_rate_wait)),
+    ?assertMatch({400, _}, api(Ctx, A, <<"PUT">>, <<"/api/settings/out_rate_wait">>, #{<<"value">> => <<"drop">>})),
+    [{200, _} = api(Ctx, A, <<"PUT">>, <<"/api/settings/", K/binary>>, #{<<"value">> => null})
+     || K <- [<<"out_rate_factor">>, <<"slm_min_prob">>, <<"out_rate_wait">>]],
+    ?assertEqual(queue, lg_config:get(out_rate_wait)).
 
 redact_api(#{admin := A} = Ctx) ->
     %% 类型目录标出能否保留格式；API 校验只允许可选类型设 shape
@@ -371,9 +399,15 @@ openapi(Ctx) ->
     Api = [{M, <<"/api", (segments(Segs))/binary>>} || [M, Segs] <- Clauses],
     Web = [{<<"POST">>, P} || {P0, lg_web_llm, _} <- lg_web_routes:routes(), P <- [list_to_binary(P0)]]
         ++ [{<<"POST">>, <<"/v1/live">>}, {<<"GET">>, <<"/v1/live/{}">>},
-            {<<"GET">>, <<"/v1/models">>}, {<<"GET">>, <<"/health">>}, {<<"GET">>, <<"/metrics">>}],
+            {<<"GET">>, <<"/v1/models">>}, {<<"GET">>, <<"/health">>}, {<<"GET">>, <<"/metrics">>},
+            {<<"GET">>, <<"/api/live/stream">>}, {<<"GET">>, <<"/api/version">>}],
+    %% 路由表里不走 lg_api / lg_web_llm 的 handler 都要在上面列出（新增 handler 时这里会失败）
+    Own = [P || {P, M, _} <- lg_web_routes:routes(), M =/= lg_web_llm, M =/= lg_api,
+                not lists:member(M, [cowboy_static, lg_web_redirect, lg_web_index])],
+    ?assertEqual(lists:sort(["/health", "/metrics", "/v1/live", "/v1/live/[...]", "/v1/models",
+                             "/api/live/stream", "/api/version"]), lists:sort(Own)),
     ?assert(length(Api) > 50),
-    ?assertEqual(19, length(Web)),
+    ?assertEqual(21, length(Web)),
     Implemented = lists:usort(Api ++ Web),
     ?assertEqual([], Implemented -- Documented),
     ?assertEqual([], Documented -- Implemented).

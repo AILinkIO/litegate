@@ -1,5 +1,6 @@
 # D10 — 上游报错解释（参考 magpie）
 
+状态：已实施（T37，v1.6.0）。
 参考：magpie（yetone/magpie）的报错解释——`internal/provider/account.go`（每类账号的 `explain(status, body)`、`Provider.Explain`）、
 `internal/gateway/upstream_said.go`（原话 / 判断分两行）、`internal/gateway/kept_error.go`（同协议保留错误体只改 message，
 超长改成客户端协议的写法）、`internal/netproxy/why.go`（Go 网络错误 → 能照做的话）。

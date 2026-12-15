@@ -4,9 +4,10 @@ English | [简体中文](../development.md)
 
 ## Requirements
 
-- Erlang/OTP 27 or later, rebar3
-- CMake, a C++23 compiler and ICU headers, for building the Bitcask NIF
-- Node.js, for building the console
+- Erlang/OTP 27 or later (CI tests 27 and 28; Dialyzer gates only on 28), rebar3 3.14+
+- CMake, a C++23 compiler and ICU headers (`libicu-dev`), for building the Bitcask NIF
+- git 2.25+: `bitcask` and `beamai_privacy` are `git_subdir` dependencies fetched by sparse checkout
+- Node.js 26 or later (current LTS), for building the console; `engines.node` in `web/package.json` is `>=26`
 
 ## Build and run
 
@@ -28,7 +29,7 @@ cd web
 npm run dev
 ```
 
-By default Vite proxies `/api` and `/v1` to `http://127.0.0.1:4000`; override this with `LITEGATE_URL`.
+By default Vite proxies `/api` and `/v1` to `http://localhost:4000`; override this with `LITEGATE_URL`.
 
 ## Tests and checks
 
@@ -53,11 +54,14 @@ scripts/release.sh
 | Path | Purpose |
 |---|---|
 | `apps/` | Erlang applications, one directory per subsystem |
+| `config/` | `sys.config` and `vm.args` (shared by the release and `rebar3 shell`) |
 | `web/` | React console |
-| `docs/` | User, operations, architecture and development docs |
-| `deploy/` | systemd and environment variable templates |
-| `scripts/` | Release and compatibility test tooling |
-| `examples/` | Middleware examples |
+| `docs/` | User, operations, architecture and development docs (English in `docs/en/`) |
+| `deploy/` | systemd unit, environment variable template, Docker upgrade script `upgrade.sh` |
+| `decision/` | Optional local classification services: `laya/` (Laya), `slm/` (llama-server small model), `vllm/` (vLLM deployment example) |
+| `scripts/` | Release (`release.sh`) and compatibility test tooling (`compat/`) |
+| `examples/` | Middleware examples (plugin and remote node) |
+| `designs/`, `tasks/` | Design documents and task breakdowns; progress in `TASK.md` |
 
 ## Documentation conventions
 

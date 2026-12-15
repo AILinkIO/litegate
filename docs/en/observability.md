@@ -13,7 +13,9 @@ response headers), the gateway stops waiting within about 1s, cancels the upstre
 is likewise recorded as 499 and billed for actual usage. A streaming request that disconnects after the stream has started is still recorded as 200 + `client_aborted = true`.
 
 The console can filter by time, route, API key, user, client and failure status. With message storage enabled,
-the detail view shows the routing decision and the conversation.
+the detail view shows the routing decision and the conversation. When streaming output is ended early by repetition detection or the runaway-reasoning guard, the log carries
+`loop_detected` or `reasoning_runaway` (see [Configuration › Streaming keepalive and output guards](configuration.md#streaming-keepalive-and-output-guards)); requests with redaction on carry `redaction`
+(counts by type / source, warn-only types, small model status).
 
 For failed requests, `error` also keeps the upstream's own words (`message`), its status and error codes
 (`upstream_status`, `code`), its request ID (`request_id`) and the explanation rendered in the console's language (`explain`).
@@ -29,17 +31,34 @@ credential, upstream model and tag. Prices come from the model catalog and can b
 
 Prometheus metrics are exposed at `/metrics`. Once the `metrics_token` runtime parameter is set, scrapers must send a Bearer token.
 
-Stability-related metrics:
-
 | Metric | Description |
 |---|---|
-| `litegate_client_closed_total{route}` | Requests ended early because the client disconnected (499 before the stream starts, and aborts after it starts) |
+| `litegate_requests_total{route,format,status}` | Gateway requests |
+| `litegate_request_duration_seconds{route,format}` | Request duration histogram |
+| `litegate_ttft_seconds{route,format}` | Streaming time-to-first-output histogram |
+| `litegate_tokens_total{route,type}` | Tokens, `type` is `input`, `output`, `cache_read`, `cache_write` |
+| `litegate_cost_usd_total{route}` | Cost (USD) |
+| `litegate_active_streams` | Streaming responses in progress |
+| `litegate_upstream_attempts_total{credential,outcome}` | Upstream attempts and outcomes |
+| `litegate_cache_requests_total{route,result}` | Response cache lookups: `hit`, `miss` |
+| `litegate_rate_limited_total{reason}` | Requests rejected by inbound rate limits, budgets or plan quotas |
+| `litegate_credential_inflight{credential}` / `litegate_credential_queued{credential}` | In-flight / queued requests per credential |
+| `litegate_cooling_targets` | Upstream targets in cooldown |
+| `litegate_out_qpm{credential,model}` | Outbound requests per minute |
+| `litegate_out_throttled_total{credential,model}` | Requests held back by adaptive outbound rate limiting |
 | `litegate_upstream_timeouts_total{phase}` | Upstream timeouts and limit violations: `first_byte`, `idle`, `total`, `too_large` |
+| `litegate_upstream_connections_total{result}` | Upstream connection checkouts: `reused` from the idle pool, `new` freshly opened; reuse ratio = rate(reused) / rate(reused + new) |
+| `litegate_http_pool_idle_connections{host}` | Idle connections per upstream host |
+| `litegate_client_closed_total{route}` | Requests ended early because the client disconnected (499 before the stream starts, and aborts after it starts) |
+| `litegate_classifier_skipped_total{classifier}` | Intent classifications skipped while the classifier is tripped |
+| `litegate_redactions_total` | Values replaced before forwarding upstream |
+| `litegate_redact_blocked_total{type}` | Requests rejected by a "block" type |
+| `litegate_redact_ner_total{result,action}` | Small-model redaction detection: `result` is `found` / `none` / `timeout` / `error`, `action` is `pass` / `rules` / `blocked` |
 | `litegate_store_degraded_total{level}` | Storage backlog degradation: `soft`, `hard`; search index backlog drops are `index` |
 | `litegate_store_write_errors_total{cask}` | Failed storage batch writes |
-| `litegate_classifier_skipped_total{classifier}` | Intent classifications skipped while the classifier is tripped |
-| `litegate_alert_dropped_total` | Notifications dropped because the alert send queue was full |
-| `litegate_upstream_connections_total{result}` | Upstream connection checkouts: `reused` from the idle pool, `new` newly opened; reuse ratio = rate(reused) / rate(reused + new) |
+| `litegate_otlp_exported_total` / `litegate_otlp_dropped_total` / `litegate_otlp_stripped_total` | Spans exported, dropped, and stripped of bodies by the OTLP exporter |
+| `litegate_alert_dropped_total` | Alert notifications dropped because the send queue was full |
+| `litegate_vm_memory_bytes{type}`, `litegate_vm_processes`, `litegate_vm_run_queue` | BEAM memory, process count and run queue |
 
 OpenTelemetry metrics reuse the trace exporter's `otlp_endpoint` and `otlp_headers`, and are pushed to the
 `/v1/metrics` path under that endpoint.
@@ -57,12 +76,24 @@ Common collectors:
 | OpenTelemetry Collector | `http://localhost:4318` |
 
 When the client sends a W3C `traceparent`, the request joins that trace. With `otlp_bodies` enabled,
-request and response bodies are exported as well, truncated to the configured limit.
+request and response bodies are exported as well, truncated to 256KB.
 
 ## Alerts and health
 
-Alert rules can notify Feishu or DingTalk, with thresholds, silence periods, acknowledgement and recovery notifications. The health page summarizes recent upstream failures,
-cooldown state, quota state and concurrency load.
+Alert channels support a generic webhook (POST JSON) and Feishu, DingTalk and WeCom group bots; Feishu and DingTalk can use a signing secret. Alert events:
+
+| Event | Trigger |
+|---|---|
+| `budget` | A key / user / tag budget reaches its threshold |
+| `upstream_down` | An upstream target keeps failing |
+| `plan_quota` | A subscription plan quota reaches its threshold |
+| `balance_low` | A pay-as-you-go balance falls below the value set in the credential option `balance` |
+| `catalog_sync_failed` | A models.dev sync failed |
+| `login_brute_force` | Repeated failed console logins |
+| `redact_ner_failed` | Small-model redaction detection failures within 1 minute reach the threshold (3 by default) |
+
+Rules support thresholds, silence periods, acknowledgement and recovery notifications. The health page summarizes recent upstream failures,
+cooldown state, quota state, outbound rate and concurrency load.
 
 upstream_down alerts are subject to the `alert_silence_ms` silence period, and a recovery notification is sent only after `alert_recover_ms` of continuous health;
 a failure in the meantime counts as the same outage and does not alert again. The send queue is capped at 1000 entries, and notifications beyond that are recorded as `dropped` in the alert history.

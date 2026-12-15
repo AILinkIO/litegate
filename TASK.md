@@ -1,6 +1,7 @@
 # TASK.md — 优化与功能演进任务跟踪
 
-设计文档在 [`designs/`](designs/)，任务拆分在 [`tasks/`](tasks/)。
+设计文档在 [`designs/`](designs/)，任务拆分在 [`tasks/`](tasks/)。T01–T37 均已完成并随所列版本发布（见 [CHANGELOG](CHANGELOG.md)）；
+各任务文件里的「未提交」等字样是实施时的记录。
 来源：2026-10 全项目深度分析（功能 / 性能 / 原子与内存审计）+ 上游 429 自适应限流需求；
 2026-10-27 第二轮审查（回归缺陷 / 稳定度 / 流式与存储性能，见 D05）。
 
@@ -10,18 +11,18 @@
 
 | ID | 任务 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|
-| [T01](tasks/T01-otlp-queue-byte-cap.md) | OTLP 队列按字节封顶（防 GB 级驻留） | 待评审 | — | 0.5 天 |
-| [T02](tasks/T02-state-table-sweeps.md) | 状态表周期清扫补齐（login_guard 为主） | 待评审 | — | 0.5 天 |
-| [T03](tasks/T03-mw-remote-atom-hardening.md) | mw_remote 动态原子硬化 | 待评审 | — | 0.5 小时 |
+| [T01](tasks/T01-otlp-queue-byte-cap.md) | OTLP 队列按字节封顶（防 GB 级驻留） | 完成（v1.1.0） | — | 0.5 天 |
+| [T02](tasks/T02-state-table-sweeps.md) | 状态表周期清扫补齐（login_guard 为主） | 完成（v1.1.0） | — | 0.5 天 |
+| [T03](tasks/T03-mw-remote-atom-hardening.md) | mw_remote 动态原子硬化 | 完成（v1.1.0） | — | 0.5 小时 |
 
 ## P1 — 热路径性能（设计：[D02](designs/D02-hotpath-performance.md)）
 
 | ID | 任务 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|
-| [T04](tasks/T04-config-get-cache.md) | lg_config:get/1 两级缓存 | 待评审 | — | 0.5 天 |
-| [T05](tasks/T05-metrics-render-map.md) | lg_metrics render/snapshot 消除 O(n²) | 待评审 | — | 0.5 天 |
-| [T06](tasks/T06-wildcard-route-cache.md) | 通配路由匹配预编译缓存 | 待评审 | — | 0.5 天 |
-| [T07](tasks/T07-store-flush-scope.md) | lg_store 查询 flush 按范围拆分 | 待评审 | — | 0.5 天 |
+| [T04](tasks/T04-config-get-cache.md) | lg_config:get/1 两级缓存 | 完成（v1.1.0） | — | 0.5 天 |
+| [T05](tasks/T05-metrics-render-map.md) | lg_metrics render/snapshot 消除 O(n²) | 完成（v1.1.0） | — | 0.5 天 |
+| [T06](tasks/T06-wildcard-route-cache.md) | 通配路由匹配预编译缓存 | 完成（v1.1.0） | — | 0.5 天 |
+| [T07](tasks/T07-store-flush-scope.md) | lg_store 查询 flush 按范围拆分 | 完成（v1.1.0） | — | 0.5 天 |
 
 ## P1/P2 — 出站自适应限流，面向全部模型（设计：[D03](designs/D03-adaptive-upstream-throttle.md)）
 
@@ -31,9 +32,9 @@
 
 | ID | 任务 | 阶段 | 优先级 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|---|---|
-| [T08](tasks/T08-out-rate-observability.md) | 出站速率观测（窗口计数 + gauge + 控制台） | Phase 1 | P1 | 待评审 | — | 1 天 |
-| [T09](tasks/T09-out-rate-aimd-throttle.md) | AIMD 节流 + attempt 接入 + cooldown 职责重划 | Phase 2 | P1 | 待评审 | T08 | 1.5-2 天 |
-| [T11](tasks/T11-out-rate-queue-and-max-rpm.md) | 排队等待策略 + 凭证 max_rpm + 控制台徽标 | Phase 3 | P2 | 待评审 | T09 | 1-1.5 天 |
+| [T08](tasks/T08-out-rate-observability.md) | 出站速率观测（窗口计数 + gauge + 控制台） | Phase 1 | P1 | 完成（v1.1.0） | — | 1 天 |
+| [T09](tasks/T09-out-rate-aimd-throttle.md) | AIMD 节流 + attempt 接入 + cooldown 职责重划 | Phase 2 | P1 | 完成（v1.1.0） | T08 | 1.5-2 天 |
+| [T11](tasks/T11-out-rate-queue-and-max-rpm.md) | 排队等待策略 + 凭证 max_rpm + 控制台徽标 | Phase 3 | P2 | 完成（v1.1.0） | T09 | 1-1.5 天 |
 
 > 零代码缓解（立即可用）：给易 429 的凭证配 `max_concurrency`（lg_conc 自动排队），
 > 并调大 `patience_ms` / `patience_rounds`。
@@ -42,11 +43,11 @@
 
 | ID | 任务 | 优先级 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|---|
-| [T10](tasks/T10-console-auth-strict.md) | console_auth 严格模式（非 loopback 无鉴权拒绝启动） | P1 | 待评审 | — | 0.5 天 |
-| [T12](tasks/T12-nonchat-stream-compat.md) | 非 chat 端点 stream:true 兼容 | P2 | 待评审 | — | 1 天 |
-| [T13](tasks/T13-config-restart-flags-tls.md) | 配置"需重启"标注 + TLS 监听 | P2 | 待评审 | — | 1 天 |
-| [T14](tasks/T14-text-hotpath-alloc.md) | token 估算与 SSE 规范化分配优化 | P2 | 待评审 | — | 1 天 |
-| [T15](tasks/T15-multi-instance-quota-docs.md) | 多实例部署配额语义文档 | P2 | 待评审 | T09 | 0.5 天 |
+| [T10](tasks/T10-console-auth-strict.md) | console_auth 严格模式（非 loopback 无鉴权拒绝启动） | P1 | 完成（v1.1.0） | — | 0.5 天 |
+| [T12](tasks/T12-nonchat-stream-compat.md) | 非 chat 端点 stream:true 兼容 | P2 | 完成（v1.1.0） | — | 1 天 |
+| [T13](tasks/T13-config-restart-flags-tls.md) | 配置"需重启"标注 + TLS 监听 | P2 | 完成（v1.1.0） | — | 1 天 |
+| [T14](tasks/T14-text-hotpath-alloc.md) | token 估算与 SSE 规范化分配优化 | P2 | 完成（v1.1.0） | — | 1 天 |
+| [T15](tasks/T15-multi-instance-quota-docs.md) | 多实例部署配额语义文档 | P2 | 完成（v1.1.0） | T09 | 0.5 天 |
 
 ## 建议实施顺序
 
@@ -66,34 +67,34 @@
 
 | ID | 任务 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|
-| [T16](tasks/T16-wildcard-cache-owner.md) | 通配路由缓存表 owner 修复与无空窗重建（重启后通配路由 404） | 待评审 | — | 0.5 天 |
-| [T17](tasks/T17-out-rate-fixes.md) | lg_out_rate 缺陷：sweep 清空窗口、reset 无效、首犯 Cap=6、并发减半、排队丢候选 | 待评审 | — | 1 天 |
-| [T18](tasks/T18-config-cache-consistency.md) | lg_config 缓存：导入后不失效 + 回填丢失更新 | 待评审 | T16 | 0.5 天 |
-| [T19](tasks/T19-cooldown-sweep-realtime-gun2.md) | cooldown 清扫未调度 + realtime 适配 gun 2.x 消息 | 待评审 | — | 0.5 天 |
+| [T16](tasks/T16-wildcard-cache-owner.md) | 通配路由缓存表 owner 修复与无空窗重建（重启后通配路由 404） | 完成（v1.1.1） | — | 0.5 天 |
+| [T17](tasks/T17-out-rate-fixes.md) | lg_out_rate 缺陷：sweep 清空窗口、reset 无效、首犯 Cap=6、并发减半、排队丢候选 | 完成（v1.1.1） | — | 1 天 |
+| [T18](tasks/T18-config-cache-consistency.md) | lg_config 缓存：导入后不失效 + 回填丢失更新 | 完成（v1.1.1） | T16 | 0.5 天 |
+| [T19](tasks/T19-cooldown-sweep-realtime-gun2.md) | cooldown 清扫未调度 + realtime 适配 gun 2.x 消息 | 完成（v1.1.1） | — | 0.5 天 |
 
 ### P1 — 稳定度（D05 §2）
 
 | ID | 任务 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|
-| [T20](tasks/T20-client-disconnect-awareness.md) | 客户端断开感知（开流前等待 + 非流式记账） | 待评审 | — | 1 天 |
-| [T21](tasks/T21-store-writer-backpressure.md) | 存储写者背压、写盘错误可见、防重放、句柄解耦 | 待评审 | — | 2 天 |
-| [T22](tasks/T22-conc-waiters-limiter-ownership.md) | lg_conc 等待者 monitor/超时 + lg_limiter 释放归属 | 待评审 | — | 1 天 |
-| [T23](tasks/T23-plan-balance-refresh-dedup.md) | 额度/余额刷新去重（防刷新风暴） | 待评审 | — | 1 天 |
-| [T24](tasks/T24-runtime-shutdown-limits.md) | mnesia permanent、优雅关停排空、连接/文件句柄上限、vm.args | 待评审 | — | 1 天 |
-| [T25](tasks/T25-stream-timeouts-body-caps.md) | 流式超时分级 + 上游响应体上限 | 待评审 | — | 1 天 |
-| [T26](tasks/T26-schema-migration-idempotent.md) | schema 迁移幂等与节点名防护 | 待评审 | — | 1 天 |
-| [T27](tasks/T27-classifier-breaker-alert-debounce.md) | 意图分类器熔断 + 告警防抖与队列上限 | 待评审 | — | 1.5 天 |
+| [T20](tasks/T20-client-disconnect-awareness.md) | 客户端断开感知（开流前等待 + 非流式记账） | 完成（v1.1.1） | — | 1 天 |
+| [T21](tasks/T21-store-writer-backpressure.md) | 存储写者背压、写盘错误可见、防重放、句柄解耦 | 完成（v1.1.1） | — | 2 天 |
+| [T22](tasks/T22-conc-waiters-limiter-ownership.md) | lg_conc 等待者 monitor/超时 + lg_limiter 释放归属 | 完成（v1.1.1） | — | 1 天 |
+| [T23](tasks/T23-plan-balance-refresh-dedup.md) | 额度/余额刷新去重（防刷新风暴） | 完成（v1.1.1） | — | 1 天 |
+| [T24](tasks/T24-runtime-shutdown-limits.md) | mnesia permanent、优雅关停排空、连接/文件句柄上限、vm.args | 完成（v1.1.1） | — | 1 天 |
+| [T25](tasks/T25-stream-timeouts-body-caps.md) | 流式超时分级 + 上游响应体上限 | 完成（v1.1.1） | — | 1 天 |
+| [T26](tasks/T26-schema-migration-idempotent.md) | schema 迁移幂等与节点名防护 | 完成（v1.1.1） | — | 1 天 |
+| [T27](tasks/T27-classifier-breaker-alert-debounce.md) | 意图分类器熔断 + 告警防抖与队列上限 | 完成（v1.1.1） | — | 1.5 天 |
 
 ### P1/P2 — 性能（D05 §3）
 
 | ID | 任务 | 优先级 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|---|
-| [T28](tasks/T28-stream-parse-quadratic.md) | 流式解析 O(n²)（SSE / lg_loop）与 sub-binary 驻留 | P1 | 待评审 | T25 | 1.5 天 |
-| [T29](tasks/T29-backpressure-conn-pool.md) | gun flow 背压 + 连接池复用与消息残留 | P2 | 待评审 | — | 1.5 天 |
-| [T30](tasks/T30-stream-single-decode.md) | 流式事件单次编解码 | P2 | 待评审 | T28 | 1 天 |
-| [T31](tasks/T31-store-query-index-janitor.md) | 存储查询索引（错误/usage 类别）+ janitor 批量与范围删除 | P2 | 待评审 | T21 | 2.5 天 |
-| [T32](tasks/T32-router-hotpath-misc.md) | 路由热路径杂项（rotate 计数、凭证复用、同步中间件、last 表清扫） | P2 | 待评审 | T17 | 1 天 |
-| [T33](tasks/T33-low-priority-misc.md) | 低优先级杂项（备份、导出一致性、目录同步保护） | P2 | 待评审 | — | 0.5 天 |
+| [T28](tasks/T28-stream-parse-quadratic.md) | 流式解析 O(n²)（SSE / lg_loop）与 sub-binary 驻留 | P1 | 完成（v1.1.1） | T25 | 1.5 天 |
+| [T29](tasks/T29-backpressure-conn-pool.md) | gun flow 背压 + 连接池复用与消息残留 | P2 | 完成（v1.1.1） | — | 1.5 天 |
+| [T30](tasks/T30-stream-single-decode.md) | 流式事件单次编解码 | P2 | 完成（v1.1.1） | T28 | 1 天 |
+| [T31](tasks/T31-store-query-index-janitor.md) | 存储查询索引（错误/usage 类别）+ janitor 批量与范围删除 | P2 | 完成（v1.1.1） | T21 | 2.5 天 |
+| [T32](tasks/T32-router-hotpath-misc.md) | 路由热路径杂项（rotate 计数、凭证复用、同步中间件、last 表清扫） | P2 | 完成（v1.1.1） | T17 | 1 天 |
+| [T33](tasks/T33-low-priority-misc.md) | 低优先级杂项（备份、导出一致性、目录同步保护） | P2 | 完成（v1.1.1） | — | 0.5 天 |
 
 ### 第二轮建议实施顺序
 
@@ -108,13 +109,13 @@
 
 | ID | 任务 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|
-| [T34](tasks/T34-codex-context-outputs.md) | 兼容 Codex 无 call_id 的内部上下文输出（goal 会话持续 400） | 待评审 | — | 2 小时 |
+| [T34](tasks/T34-codex-context-outputs.md) | 兼容 Codex 无 call_id 的内部上下文输出（goal 会话持续 400） | 完成（v1.3.1） | — | 2 小时 |
 
 ## 本地小模型（2026-12-01，设计：[D07](designs/D07-local-small-model.md)）
 
 | ID | 任务 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|
-| [T35](tasks/T35-local-small-model.md) | 本地小模型（llama-server + Qwen3.5，2B 缺省）：意图判断 intent_engine = slm、脱敏识别人名 / 地址、超时 / 失败开关、Docker 部署；Laya 保留 | 待评审 | beamai_extra v2.4.1 | 2 天 |
+| [T35](tasks/T35-local-small-model.md) | 本地小模型（llama-server + Qwen3.5，2B 缺省）：意图判断 intent_engine = slm、脱敏识别人名 / 地址、超时 / 失败开关、Docker 部署；Laya 保留 | 完成（v1.4.0） | beamai_extra v2.4.1 | 2 天 |
 
 ## 脱敏中心（2026-12-01，设计：[D08](designs/D08-redaction-center.md)）
 
@@ -122,7 +123,7 @@
 
 | ID | 任务 | 状态 | 依赖 | 预估 |
 |---|---|---|---|---|
-| [T36](tasks/T36-redaction-center.md) | 脱敏中心：P1 设置与自定义类型、P2 记录与总览、P3 保留密钥格式 | 完成（v1.5.0） | beamai_extra v2.5.0（P0） | P1 3 天、P2 2 天、P3 1.5 天 |
+| [T36](tasks/T36-redaction-center.md) | 脱敏中心：P1 设置与自定义类型、P2 记录与总览、P3 保留密钥格式（设计 [D09](designs/D09-redaction-shape-and-flow.md)） | 完成（v1.5.0） | beamai_extra v2.5.0（P0） | P1 3 天、P2 2 天、P3 1.5 天 |
 
 ## 上游报错解释（2026-12-01，设计：[D10](designs/D10-upstream-error-explain.md)）
 

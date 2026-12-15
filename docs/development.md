@@ -4,9 +4,10 @@
 
 ## 依赖
 
-- Erlang/OTP 27 或更新版本、rebar3
-- CMake、C++23 编译器和 ICU 头文件，用于编译 Bitcask NIF
-- Node.js，用于构建控制台
+- Erlang/OTP 27 或更新版本（CI 在 27 与 28 上测试，Dialyzer 只在 28 上门禁）、rebar3 3.14+
+- CMake、C++23 编译器和 ICU 头文件（`libicu-dev`），用于编译 Bitcask NIF
+- git 2.25+：`bitcask` 与 `beamai_privacy` 按 `git_subdir` 依赖，拉取时用稀疏检出
+- Node.js 26 或更新版本（当前 LTS），用于构建控制台；`web/package.json` 的 `engines.node` 为 `>=26`
 
 ## 构建和运行
 
@@ -28,7 +29,7 @@ cd web
 npm run dev
 ```
 
-Vite 默认把 `/api` 和 `/v1` 代理到 `http://127.0.0.1:4000`，可以用 `LITEGATE_URL` 覆盖。
+Vite 默认把 `/api` 和 `/v1` 代理到 `http://localhost:4000`，可以用 `LITEGATE_URL` 覆盖。
 
 ## 测试和检查
 
@@ -53,11 +54,14 @@ scripts/release.sh
 | 路径 | 用途 |
 |---|---|
 | `apps/` | Erlang 应用，每个目录对应一个子系统 |
+| `config/` | `sys.config` 与 `vm.args`（release 与 `rebar3 shell` 共用） |
 | `web/` | React 控制台 |
-| `docs/` | 用户、运维、架构和开发文档 |
-| `deploy/` | systemd 和环境变量模板 |
-| `scripts/` | 发布和兼容性测试工具 |
-| `examples/` | 中间件示例 |
+| `docs/` | 用户、运维、架构和开发文档（英文版在 `docs/en/`） |
+| `deploy/` | systemd 单元、环境变量模板、Docker 升级脚本 `upgrade.sh` |
+| `decision/` | 可选的本地判断服务：`laya/`（Laya）、`slm/`（llama-server 小模型）、`vllm/`（vLLM 部署示例） |
+| `scripts/` | 发布（`release.sh`）和兼容性测试工具（`compat/`） |
+| `examples/` | 中间件示例（插件与远程节点） |
+| `designs/`、`tasks/` | 设计文档与任务拆分，进度见 `TASK.md` |
 
 ## 文档约定
 

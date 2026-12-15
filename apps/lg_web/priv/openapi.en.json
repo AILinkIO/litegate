@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "LiteGate API",
-  "version": "1.5.0",
+  "version": "1.7.4",
   "description": "LiteGate LLM gateway: /v1/* are gateway endpoints (gateway API key); /api/* are console management endpoints (console session; no authentication when login is disabled)."
  },
  "tags": [
@@ -621,9 +621,6 @@
        }
       }
      }
-    },
-    "409": {
-     "description": "A catalog sync or import is already running"
     }
    }
   },
@@ -727,19 +724,6 @@
       }
      }
     },
-    "429": {
-     "description": "Too many failed attempts, cooling down; Retry-After gives the number of seconds to wait",
-     "content": {
-      "application/json": {
-       "example": {
-        "error": {
-         "code": "rate_limited",
-         "message": "Too many attempts; retry after 1 seconds"
-        }
-       }
-      }
-     }
-    },
     "security": []
    }
   },
@@ -784,6 +768,44 @@
     "security": []
    }
   },
+  "/api/version": {
+   "get": {
+    "tags": [
+     "Operations"
+    ],
+    "summary": "Version information",
+    "description": "The release version and the git commit of the build (dev for local development builds); not sensitive, no login required. The console sidebar and the deploy/upgrade.sh health check read this endpoint.",
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string"
+          },
+          "commit": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "version",
+          "commit"
+         ]
+        },
+        "example": {
+         "version": "1.7.4",
+         "commit": "aa53a4e"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
   "/api/auth/login": {
    "post": {
     "tags": [
@@ -813,6 +835,19 @@
           "role": "admin"
          },
          "token": "lgs-…"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many failed attempts, cooling down; Retry-After gives the number of seconds to wait",
+      "content": {
+       "application/json": {
+        "example": {
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many attempts; retry after 1 seconds"
+         }
         }
        }
       }
@@ -1109,6 +1144,9 @@
         }
        }
       }
+     },
+     "409": {
+      "description": "A catalog sync or import is already running"
      }
     }
    },
@@ -1145,6 +1183,9 @@
         }
        }
       }
+     },
+     "409": {
+      "description": "A catalog sync or import is already running"
      }
     }
    }
@@ -2930,15 +2971,15 @@
        "type": "string"
       },
       "description": "End (ms), default now"
-    },
-    {
-     "name": "flow_to",
-     "in": "query",
-     "required": false,
-     "schema": {
-      "type": "string"
      },
-     "description": "Sankey target: credential (default) | model"
+     {
+      "name": "flow_to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Sankey target: credential (default) | model"
      }
     ],
     "responses": {
@@ -2988,15 +3029,15 @@
        "type": "string"
       },
       "description": "Upstream credential"
-    },
-    {
-     "name": "upstream_model",
-     "in": "query",
-     "required": false,
-     "schema": {
-      "type": "string"
      },
-     "description": "Upstream model"
+     {
+      "name": "upstream_model",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Upstream model"
      },
      {
       "name": "from",
@@ -4024,6 +4065,58 @@
     "responses": {
      "200": {
       "description": "Success"
+     }
+    }
+   }
+  },
+  "/api/live/stream": {
+   "get": {
+    "tags": [
+     "Upstream health"
+    ],
+    "summary": "Live event stream (SSE)",
+    "description": "Console admin identity (no authentication when console login is off). On connect it first pushes a state event (the same snapshot as GET /api/live/state), then request_start, decision, attempt_start, attempt_end and request_end events: event is the event type and data is JSON (with ts; carries a dropped count when the subscriber has dropped events); a comment frame (: keepalive) is sent every 15 seconds. Decision narratives and plan notes follow ?lang=, defaulting to Accept-Language.",
+    "parameters": [
+     {
+      "name": "route",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Route selected in the state snapshot (defaults to the busiest one)"
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "zh",
+        "en"
+       ]
+      },
+      "description": "Narrative language; defaults to Accept-Language"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success: a text/event-stream that stays open until the client disconnects",
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "type": "string"
+        },
+        "example": "event: state\ndata: {\"routes\":[],\"active\":[],\"selected\":null,\"targets\":[],\"last\":null,\"window_ms\":300000}\n\nevent: request_start\ndata: {\"request_id\":\"…\",\"ts\":1765700000000}\n\n: keepalive\n\n"
+       }
+      }
+     },
+     "401": {
+      "description": "Not logged in"
+     },
+     "403": {
+      "description": "Not an admin"
      }
     }
    }

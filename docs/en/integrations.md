@@ -54,6 +54,10 @@ Set `LITEGATE_API_KEY` before starting Codex. When the credential has `responses
 otherwise the gateway converts them to Chat Completions and maps reasoning content and tool data.
 For MiniMax, Responses passthrough moves parallel tool-call results behind their corresponding calls and drops orphan results without a matching call.
 
+On the conversion path, when streaming output falls into repetition or runaway reasoning, Codex receives `response.failed` (`model_repetition` / `reasoning_runaway`),
+shows the reason starting with `litegate:` and retries automatically; see [Configuration › Streaming keepalive and output guards](configuration.md#streaming-keepalive-and-output-guards).
+Context-length errors from the upstream are rewritten the way Codex / Claude Code expect, so the client compacts and retries; see [Configuration › Upstream error explanations](configuration.md#upstream-error-explanations).
+
 ## opencode
 
 Configure LiteGate as an OpenAI-compatible provider. For OpenAI upstreams use OpenAI-compatible model entries;

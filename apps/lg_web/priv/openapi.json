@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "LiteGate API",
-  "version": "1.5.0",
+  "version": "1.7.4",
   "description": "LiteGate LLM 网关：/v1/* 为网关接口（网关 API Key），/api/* 为控制台管理接口（控制台会话；未开启登录时无需鉴权）。"
  },
  "tags": [
@@ -621,9 +621,6 @@
        }
       }
      }
-    },
-    "409": {
-     "description": "已有目录同步 / 导入在进行"
     }
    }
   },
@@ -727,19 +724,6 @@
       }
      }
     },
-    "429": {
-     "description": "失败次数过多，冷却中；Retry-After 返回等待秒数",
-     "content": {
-      "application/json": {
-       "example": {
-        "error": {
-         "code": "rate_limited",
-         "message": "Too many attempts; retry after 1 seconds"
-        }
-       }
-      }
-     }
-    },
     "security": []
    }
   },
@@ -784,6 +768,44 @@
     "security": []
    }
   },
+  "/api/version": {
+   "get": {
+    "tags": [
+     "运维"
+    ],
+    "summary": "版本信息",
+    "description": "release 版本与构建时的 git commit（本地开发构建为 dev）；不涉密，无需登录。控制台侧栏与 deploy/upgrade.sh 的健康检查读这个接口。",
+    "responses": {
+     "200": {
+      "description": "成功",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string"
+          },
+          "commit": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "version",
+          "commit"
+         ]
+        },
+        "example": {
+         "version": "1.7.4",
+         "commit": "aa53a4e"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
   "/api/auth/login": {
    "post": {
     "tags": [
@@ -813,6 +835,19 @@
           "role": "admin"
          },
          "token": "lgs-…"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "失败次数过多，冷却中；Retry-After 返回等待秒数",
+      "content": {
+       "application/json": {
+        "example": {
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many attempts; retry after 1 seconds"
+         }
         }
        }
       }
@@ -1109,6 +1144,9 @@
         }
        }
       }
+     },
+     "409": {
+      "description": "已有目录同步 / 导入在进行"
      }
     }
    },
@@ -1145,6 +1183,9 @@
         }
        }
       }
+     },
+     "409": {
+      "description": "已有目录同步 / 导入在进行"
      }
     }
    }
@@ -2930,15 +2971,15 @@
        "type": "string"
       },
       "description": "结束时间（毫秒），缺省现在"
-    },
-    {
-     "name": "flow_to",
-     "in": "query",
-     "required": false,
-     "schema": {
-      "type": "string"
      },
-     "description": "连线右侧维度：credential（缺省）| model"
+     {
+      "name": "flow_to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "连线右侧维度：credential（缺省）| model"
      }
     ],
     "responses": {
@@ -2988,15 +3029,15 @@
        "type": "string"
       },
       "description": "上游凭证"
-    },
-    {
-     "name": "upstream_model",
-     "in": "query",
-     "required": false,
-     "schema": {
-      "type": "string"
      },
-     "description": "上游模型"
+     {
+      "name": "upstream_model",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "上游模型"
      },
      {
       "name": "from",
@@ -4024,6 +4065,58 @@
     "responses": {
      "200": {
       "description": "成功"
+     }
+    }
+   }
+  },
+  "/api/live/stream": {
+   "get": {
+    "tags": [
+     "上游健康"
+    ],
+    "summary": "实时事件流（SSE）",
+    "description": "控制台管理员身份（未开启登录时无需鉴权）。连接后先推一条 state 事件（与 GET /api/live/state 相同的快照），之后推 request_start、decision、attempt_start、attempt_end、request_end 事件：event 为事件类型，data 为 JSON（带 ts；订阅进程丢弃过事件时带 dropped 计数）；每 15 秒一条注释帧（: keepalive）保活。决策叙述与套餐说明的语言按 ?lang=，缺省看 Accept-Language。",
+    "parameters": [
+     {
+      "name": "route",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "state 快照里选中的路由（缺省最忙的一条）"
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "zh",
+        "en"
+       ]
+      },
+      "description": "叙述语言，缺省看 Accept-Language"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "成功：text/event-stream 事件流，连接保持到客户端断开",
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "type": "string"
+        },
+        "example": "event: state\ndata: {\"routes\":[],\"active\":[],\"selected\":null,\"targets\":[],\"last\":null,\"window_ms\":300000}\n\nevent: request_start\ndata: {\"request_id\":\"…\",\"ts\":1765700000000}\n\n: keepalive\n\n"
+       }
+      }
+     },
+     "401": {
+      "description": "未登录"
+     },
+     "403": {
+      "description": "不是管理员"
      }
     }
    }

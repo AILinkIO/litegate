@@ -1,5 +1,6 @@
 # D09 — 脱敏 P3：保留格式的替身与来源 → 去向连线图
 
+状态：已实施（随 T36 P3 在 v1.5.0 发布）。
 关联：[D08 脱敏中心](D08-redaction-center.md) §9 的第三期；任务 [T36 P3](../tasks/T36-redaction-center.md)。
 依赖：beamai_privacy 2.5.0 的 `beamai_privacy_shape:fake/3`（已随 v2.5.0 发布）；P1（脱敏设置、按类型的占位符）与 P2（小时汇总里的计数、总览）。
 

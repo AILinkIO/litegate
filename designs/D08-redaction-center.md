@@ -1,6 +1,6 @@
 # D08 — 脱敏中心：分类开关、自定义类型与总览
 
-状态：已定稿（2026-12-01，§10 仓主全部按建议定），待实施（任务 [T36](../tasks/T36-redaction-center.md)）。
+状态：已定稿（2026-12-01，§10 仓主全部按建议定），已实施（任务 [T36](../tasks/T36-redaction-center.md)，v1.5.0）。
 参考 magpie（yetone/magpie，MIT）的脱敏页与「要遮什么」设置，Keelson `designs/privacy-masking.md` §1 有它的源码笔记。
 依赖 beamai_extra **v2.5.0** 的 beamai_privacy（类型目录、提示词规则、新内置类型；设计见 beamai_extra `designs/privacy_catalog_cues.md`）。
 

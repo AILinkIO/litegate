@@ -9,11 +9,13 @@ on_response(Body, Ctx, Config) -> continue | {ok, Body}
 ```
 
 `Ctx` 含 `route`、`model`、`format`（openai / anthropic / responses）、`stream`、`client`、`key_name`、`tags`、`session`
-与本请求内的 `state`（`on_request` 返回的第三项）。出错、超时（同步钩子默认 250ms）时网关原样放行并计数。
+与本请求内的 `state`（`on_request` 返回的第三项）。三个钩子都在网关入口这一侧，看到的是客户端格式的内容（脱敏、协议转换在其后）。
+出错、超时（同步钩子 `on_request` / `on_response` 默认 250ms；`on_event` 在请求进程里运行、不打断，超过 50ms 记为慢调用）时网关原样放行并计数，
+控制台「中间件」页显示调用次数、失败次数与最近一次错误。
 
 ## 插件（运行在网关节点里）：`plugin/`
 
-插件模块声明 `-behaviour(lg_middleware)` 并导出 `describe/0`（可选 `validate/1`、`hooks/1`），编译后放进插件目录：
+插件模块声明 `-behaviour(lg_middleware)` 并导出 `describe/0`（可选 `validate/1`、`hooks/1`、`timeout/1`；`describe/0` 可带 `en` 给英文界面用），编译后放进插件目录：
 
 ```sh
 erlc -o /var/lib/litegate/plugins plugin/mw_block_models.erl

@@ -54,6 +54,10 @@ wire_api = "responses"
 否则网关把它转换为 Chat Completions，并映射推理内容和工具数据。
 MiniMax 的 Responses 透传会把并行工具调用结果移到对应调用之后，并去掉没有匹配调用的孤立结果。
 
+转换路径上，流式输出陷入复读或推理失控时，Codex 收到 `response.failed`（`model_repetition` / `reasoning_runaway`），
+显示 `litegate:` 开头的原因并自动重试，见[配置 › 流式保活与输出保护](configuration.md#流式保活与输出保护)。
+上下文超长的上游错误会改写成 Codex / Claude Code 认的写法，客户端会压缩后重试，见[配置 › 上游报错解释](configuration.md#上游报错解释)。
+
 ## opencode
 
 把 LiteGate 配置为 OpenAI 兼容 provider。OpenAI 上游使用 OpenAI 兼容模型项，

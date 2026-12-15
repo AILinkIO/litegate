@@ -3,7 +3,7 @@
 # 数据在 /data（mnesia + bitcask + secret.key），节点名固定 litegate@127.0.0.1（见 config/vm.args）
 
 # ---- 前端（Node 独立阶段，利用层缓存：源码不动时跳过 npm ci）----
-FROM node:24-trixie-slim AS web
+FROM node:26-trixie-slim AS web
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -35,7 +35,7 @@ RUN rebar3 as prod release
 # ca-certificates 供上游 HTTPS 校验（public_key:cacerts_get/0 读系统证书，--no-install-recommends 不会随 curl 装上）
 FROM debian:trixie-slim
 # 镜像版本标签：与 rebar.config 的 release 版本一致，构建时可 --build-arg APP_VERSION=x.y.z 覆盖
-ARG APP_VERSION=1.7.3
+ARG APP_VERSION=1.7.4
 LABEL org.opencontainers.image.title="litegate" \
       org.opencontainers.image.version="${APP_VERSION}"
 RUN sed -i "s|deb.debian.org|mirrors.aliyun.com|g" /etc/apt/sources.list.d/debian.sources && apt-get update && apt-get install -y --no-install-recommends libicu76 libtbb12 curl ca-certificates \

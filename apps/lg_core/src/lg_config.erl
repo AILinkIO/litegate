@@ -2,7 +2,8 @@
 %%
 %% 优先级（高 → 低）：
 %%   1. 运行参数  mnesia lg_setting 表，控制台可在线修改
-%%   2. 环境变量  LITEGATE_<KEY 大写>，值按默认值的类型转换
+%%   2. 环境变量  LITEGATE_<KEY 大写>，值按默认值的类型转换（整数、小数、布尔、字符串、取值固定的选项，见 parse_env/3）；
+%%      非法值记一条警告并忽略（回落到 sys.config / 默认值），启动时 check_env/0 先检查一遍
 %%   3. sys.config  lg_core 应用环境
 %%   4. 默认值    defaults/0
 %%
@@ -12,6 +13,7 @@
 -include("lg_core.hrl").
 
 -export([get/1, set/2, unset/1, all/0, defaults/0, data_dir/0, restart_keys/0, invalidate_all/0]).
+-export([choices/1, coerce/2, check_env/0]).
 
 -define(PT_DEFAULTS, {?MODULE, defaults}).
 -define(CACHE, lg_config_cache).          %% 表由 lg_config_cache 进程持有
@@ -134,7 +136,8 @@ defaults() ->
       backup_interval_h => 24,         %% 备份间隔（小时）
       backup_keep => 14,               %% 保留份数，超出滚动删除
       backup_passphrase => <<>>,       %% 导出加密口令（≥ 8 字节），为空时备份报错
-      %% 告警：同一事件在静默期内只通知一次
+      %% 告警静默期：上游故障（同一目标、规则）、脱敏识别失败（同一规则）、模型目录同步失败在此期间内只通知一次；
+      %% 预算、套餐额度、余额按各自的周期 / 状态去重，不受它影响
       alert_silence_ms => 30 * 60 * 1000,
       %% 上游恢复需持续健康这么久才发恢复通知，避免故障/恢复抖动刷屏（T27）
       alert_recover_ms => 60000,
@@ -158,12 +161,59 @@ defaults() ->
       session_ttl_ms => 7 * 24 * 3600 * 1000
      }.
 
-%% @doc 仅在启动时读取的配置项（T13：控制台显示"需重启生效"徽标）。
+%% @doc 仅在启动时读取的配置项（T13）。max_body_bytes 每个请求读取（lg_web_util），不在其中。
 -spec restart_keys() -> [atom()].
 restart_keys() ->
-    [data_dir, http_port, http_bind, max_body_bytes, http_max_connections,
+    [data_dir, http_port, http_bind, http_max_connections,
      tls_enabled, tls_port,
      tls_cert_file, tls_key_file, slm_concurrency].
+
+%% @doc 取值固定的参数允许的值（与默认值同一类型：原子或二进制串）；其余参数返回 undefined。
+-spec choices(atom()) -> [atom() | binary()] | undefined.
+choices(out_rate_wait) -> [queue, fail];
+choices(redact_ner_on_fail) -> [<<"rules">>, <<"block">>];
+choices(alert_language) -> [<<"zh">>, <<"en">>];
+choices(_) -> undefined.
+
+%% @doc 把外部给的值（控制台 / 配置导入的 JSON 值）转成该参数的类型：
+%% 整数参数只收整数；小数参数收数字（整数转成小数）；布尔只收布尔；字符串收二进制串；
+%% 取值固定的参数只收允许值（原子参数收同名字符串）。不能转换时返回 error。
+-spec coerce(atom(), term()) -> {ok, term()} | error.
+coerce(Key, V) ->
+    case maps:find(Key, pterm_defaults()) of
+        {ok, D} -> coerce(Key, V, D);
+        error -> error
+    end.
+
+coerce(_, V, D) when is_integer(D) -> ok_if(is_integer(V), V);
+coerce(_, V, D) when is_float(D) -> ok_if(is_number(V), V, fun float/1);
+coerce(_, V, D) when is_boolean(D) -> ok_if(is_boolean(V), V);
+coerce(K, V, D) when is_binary(D) ->
+    case choices(K) of
+        undefined -> ok_if(is_binary(V), V);
+        Cs -> ok_if(lists:member(V, Cs), V)
+    end;
+coerce(K, V, D) when is_atom(D) ->
+    case choices(K) of
+        undefined -> error;
+        Cs ->
+            case [C || C <- Cs, C =:= V orelse atom_to_binary(C) =:= V] of
+                [C] -> {ok, C};
+                [] -> error
+            end
+    end;
+coerce(_, _, _) ->
+    error.
+
+ok_if(Ok, V) -> ok_if(Ok, V, fun(X) -> X end).
+ok_if(true, V, F) -> {ok, F(V)};
+ok_if(false, _, _) -> error.
+
+%% @doc 启动时检查所有 LITEGATE_<参数> 环境变量，非法值各记一条警告（之后读取时忽略，回落到 sys.config / 默认值）。
+-spec check_env() -> ok.
+check_env() ->
+    _ = [os_env(K, D) || {K, D} <- lists:sort(maps:to_list(pterm_defaults()))],
+    ok.
 
 %% 两级缓存：persistent_term 缓存 defaults（避免每次重建 ~60 项 map）+ ETS 缓存上两层的解析结果
 %% （避免 mnesia dirty_read 与 os:getenv）。缓存条目为 {Key, {value, V}}（运行参数 / 环境变量层命中）
@@ -285,13 +335,69 @@ os_env(Key, Default) ->
     case os:getenv(Name) of
         false -> error;
         "" -> error;
-        S -> {ok, convert(S, Default)}
+        S ->
+            case parse_env(Key, S, Default) of
+                {ok, _} = Ok -> Ok;
+                error -> invalid_env(Name, S, Key, Default), error
+            end
     end.
 
-convert(S, D) when is_integer(D) -> list_to_integer(S);
-convert(S, D) when is_boolean(D) -> lists:member(string:lowercase(S), ["1", "true", "yes", "on"]);
-convert(S, D) when is_binary(D) -> unicode:characters_to_binary(S);
-convert(S, _) -> S.
+%% 环境变量的文本按默认值的类型转换（前后空白忽略）：
+%% 整数；小数（"0.5"、"1"、"1.0e-3"）；布尔（1/true/yes/on 为真、0/false/no/off 为假，不分大小写）；
+%% 取值固定的参数只认允许值（原子参数按同名文本匹配，不新建原子）；字符串原样。
+-spec parse_env(atom(), string(), term()) -> {ok, term()} | error.
+parse_env(Key, S0, D) ->
+    S = string:trim(S0),
+    parse_env_(Key, S, D).
+
+parse_env_(_, S, D) when is_integer(D) ->
+    case string:to_integer(S) of
+        {I, ""} when is_integer(I) -> {ok, I};
+        _ -> error
+    end;
+parse_env_(_, S, D) when is_float(D) ->
+    case string:to_float(S) of
+        {F, ""} when is_float(F) -> {ok, F};
+        _ ->
+            case string:to_integer(S) of
+                {I, ""} when is_integer(I) -> {ok, float(I)};
+                _ -> error
+            end
+    end;
+parse_env_(_, S, D) when is_boolean(D) ->
+    L = string:lowercase(S),
+    case {lists:member(L, ["1", "true", "yes", "on"]), lists:member(L, ["0", "false", "no", "off"])} of
+        {true, _} -> {ok, true};
+        {_, true} -> {ok, false};
+        _ -> error
+    end;
+parse_env_(Key, S, D) when is_binary(D) ->
+    coerce(Key, unicode:characters_to_binary(S), D);
+parse_env_(Key, S, D) when is_atom(D) ->
+    coerce(Key, unicode:characters_to_binary(S), D);
+parse_env_(_, S, _) ->
+    {ok, S}.
+
+%% 非法值：同一变量、同一取值只记一次警告（控制台每次列参数都会重新解析环境变量层）
+invalid_env(Name, S, Key, D) ->
+    Seen = {?MODULE, invalid_env, Name},
+    case persistent_term:get(Seen, undefined) of
+        S -> ok;
+        _ ->
+            persistent_term:put(Seen, S),
+            logger:warning("ignoring invalid environment variable ~ts=~ts: expected ~ts; "
+                           "falling back to sys.config / default (~0tp)",
+                           [Name, S, expected(Key, D), D])
+    end.
+
+expected(Key, D) ->
+    case choices(Key) of
+        undefined when is_integer(D) -> "an integer";
+        undefined when is_float(D) -> "a number such as 0.5";
+        undefined when is_boolean(D) -> "true/false (1/0, yes/no, on/off)";
+        undefined -> "a string";
+        Cs -> lists:flatten(lists:join(" | ", [io_lib:format("~ts", [C]) || C <- Cs]))
+    end.
 
 %% 惰性初始化：首次调用时把 defaults() 写入 persistent_term（原子读，后续零开销）
 pterm_defaults() ->

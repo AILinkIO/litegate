@@ -1,5 +1,5 @@
 # Laya 本地意图判断服务：ggmlc 的 laya serve（TypeSafe System One 兼容 HTTP API），纯 CPU
-# 模型不打进镜像，挂载到 /models（见仓库 README「本地意图判断」）
+# 模型不打进镜像，挂载到 /models（见 docs/configuration.md「本地模型：Laya 与小模型」）
 #
 #   docker build -t litegate-laya decision/laya
 #   docker run -d --name laya --restart unless-stopped -p 4001:4001 -v ~/apps/laya:/models:ro litegate-laya
