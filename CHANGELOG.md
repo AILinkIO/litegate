@@ -5,6 +5,12 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 版本号以 `rebar.config` 的 release 为准，控制台侧栏与 `GET /api/version` 显示同一版本与 git commit。
 
+## 1.7.5 — 2026-12-16
+
+### 变更
+
+- **后端依赖升级**：`bitcask` `16.1.0` → `16.1.1`（PATCH，接口不变）。
+
 ## 1.7.4 — 2026-12-14
 
 ### 变更

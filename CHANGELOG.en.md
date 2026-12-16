@@ -5,6 +5,12 @@ English | [简体中文](CHANGELOG.md)
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning.
 The release version in `rebar.config` is authoritative; the console sidebar and `GET /api/version` show the same version and git commit.
 
+## 1.7.5 — 2026-12-16
+
+### Changed
+
+- **Backend dependency upgrade**: `bitcask` `16.1.0` → `16.1.1` (PATCH, same API).
+
 ## 1.7.4 — 2026-12-14
 
 ### Changed
